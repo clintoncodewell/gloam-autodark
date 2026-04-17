@@ -1,0 +1,12 @@
+# Xcode build output
+/build/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# macOS
+.DS_Store
+
+# DarkReader upstream build artifacts
+darkreader-src/build/
+darkreader-src/node_modules/
