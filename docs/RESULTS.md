@@ -14,6 +14,8 @@ The paid extensions in [REVIEW.md](REVIEW.md) were not bought, so they are **not
 
 - **Clear gain:** less of the page left light. Against the newer Dark Reader, most of that is one site, GOV.UK, whose strict style policy blocks Dark Reader.
 - **Small gain:** slightly less hard-to-read text. Most sites tie.
+- **Clear gain:** a shorter white flash on most sites. YouTube is the main exception.
+- **Loss:** Gloam uses about 13% more processor time and memory. Google Sheets loads about a second later.
 - **Loss:** on already-dark sites, the newer Dark Reader changed slightly less than Gloam did.
 
 ## Looks: 19 real sites
@@ -84,7 +86,31 @@ No page stayed white. The weakest were MDN (13% of text just under the readabili
 
 ## Speed
 
-Being measured again on the final build.
+Final build against Dark Reader 4.9.138, 19 real sites, three loads each. The Mac was in dark appearance.
+
+| | DR 4.9.138 | Gloam |
+|---|---|---|
+| White flash, middle site, ms | 47 | **25** |
+| White flash, average, ms | 144 | **50** |
+| Sites that stay light | 4 | 2 |
+| Processor time per page, seconds | **1.57** | 1.77 |
+| Peak memory, MB | **423** | 478 |
+
+The two flash rows cover the 15 sites that both extensions darken. In an earlier run, the same pages took 1.21 seconds of processor time with no extension.
+
+**Gloam is heavier:** about 13% more processor time and 13% more memory. It was more than 5% slower on 11 of the 19 sites and more than 5% quicker on 3. The likely cause is its check for hard-to-read text and hidden icons, but that was not measured separately.
+
+- **Google Sheets is the worst case:** 3.8 seconds of processor time against 2.0, and it finishes loading about one second later (3.4 against 2.4).
+- **Wikipedia:** 1.7 against 1.0.
+
+**Flashes that remain**
+
+- **YouTube:** 105 ms against 16. The site shows its own white loading screen first.
+- **Excalidraw:** 719 ms, until its drawing area is darkened. Dark Reader never darkens it.
+- **Slow style files:** on the test page built for this, 822 ms against 411.
+- **Apple** and **OpenStreetMap** count as light with both, so neither extension wins there.
+
+The first Gloam build flashed for longer than Dark Reader on many sites (middle site 109 ms). That was fixed before this run.
 
 ## Limits of these numbers
 
@@ -100,7 +126,8 @@ Being measured again on the final build.
 
 ```sh
 bench/run.sh none dr124 dr138 gloam --looks
-bench/run.sh none dr124 dr138 gloam --timing
+bench/run.sh dr138 gloam --timing
+bench/run.sh none-light gloam-light --looks
 ```
 
-Runs used: `20261226-005021` (all four), `20261226-010640` (Gloam) and `20261226-013427` (icon fix). Raw results stay out of the repository.
+Runs used: `20261226-005021` (all four), `20261226-010640` (Gloam) `20261226-013427` (icon fix), `20261226-213201` (light Mac), `20261226-013823` (first timing run) and `20261226-213922` (final timing). Raw results stay out of the repository.
