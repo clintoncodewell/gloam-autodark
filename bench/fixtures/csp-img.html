@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Strict image policy</title><style>
+body { font: 16px sans-serif; margin: 24px; background: #fff; color: #111 }
+i { display: inline-block; width: 32px; height: 32px; vertical-align: middle }
+.arrow { background: url("arrow.svg"), linear-gradient(transparent, transparent) no-repeat; background-size: 32px auto }
+.icon { background: url("logo.png") center / 32px no-repeat }
+.icon2 { background-image: url("logo.png"); background-size: 32px; background-repeat: no-repeat }
+.btn { padding: 8px 12px 8px 44px; border: 1px solid #ccc; background: #f4f4f4 url("logo.png") 8px center / 24px no-repeat; display: inline-block }
+@media (min-width: 100px) { .arrow { background-image: url("arrow.svg"), linear-gradient(transparent, transparent) } }
+</style></head>
+<body><h1>Strict image policy</h1><p>Only the page's own image files are allowed, so no embedded copies.</p>
+<p>Two-layer grey arrow <i class="arrow"></i></p><p>Dark icon <i class="icon"></i> and again <i class="icon2"></i></p><p><span class="btn">Button text beside a dark icon</span></p></body></html>

@@ -1,0 +1,453 @@
+import {activate, cspSafe} from '../../engine/inject/dynamic-theme/csp';
+// After the engine has run, finds text and icons in view that are still too faint to read, and lifts them.
+import {parseColorWithCache} from '../../engine/utils/color';
+import {asAuthored} from './native';
+import {forgetPixels, pixelsOf, pixelsOfCanvas, under} from './pixels';
+
+type RGB = [number, number, number];
+const MIN_TEXT = 3;
+const READABLE = 4.5;
+const PAGE: RGB = [24, 26, 27];
+const WHITE: RGB = [255, 255, 255];
+const BLACK: RGB = [0, 0, 0];
+const MIN_ICON = 1.7;
+const SLICE_MS = 6;
+const MAX_WAIT_MS = 2500;
+
+let style: HTMLStyleElement | null = null;
+let observer: MutationObserver | null = null;
+let timer = 0;
+let due = 0;
+let running = false;
+let again = false;
+let pictures = false;
+let seen = new WeakSet<Element>();
+
+function read(css: string): {c: RGB; a: number} | null {
+    const v = parseColorWithCache(css);
+    return v ? {c: [v.r, v.g, v.b], a: v.a ?? 1} : null;
+}
+
+function luminance(c: RGB): number {
+    const [r, g, b] = c.map((v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function ratio(a: RGB, b: RGB): number {
+    const [x, y] = [luminance(a), luminance(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** The solid colour behind an element, or null when a picture or gradient is there and no answer is safe. */
+function backdrop(el: Element | null, base = PAGE): RGB | null {
+    const above: Array<{c: RGB; a: number}> = [];
+    let solid = base;
+    for (; el; el = el.parentElement ?? ((el.getRootNode() as ShadowRoot).host ?? null)) {
+        const s = getComputedStyle(el);
+        if (s.backgroundImage !== 'none') {
+            return null;
+        }
+        const bg = read(s.backgroundColor);
+        if (bg && bg.a >= 0.99) {
+            solid = bg.c;
+            break;
+        }
+        if (bg && bg.a > 0) {
+            above.push(bg);
+        }
+    }
+    return above.reduceRight<RGB>((under, l) => under.map((v, i) => v * (1 - l.a) + l.c[i] * l.a) as RGB, solid);
+}
+
+/** The picture painted directly behind an element, if no solid layer sits between them. */
+function pictureBehind(el: Element, r: DOMRect): HTMLImageElement | null {
+    const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
+    const y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
+    for (let own: Element | null = el; own; own = own.parentElement) {
+        const bg = read(getComputedStyle(own).backgroundColor);
+        if (bg && bg.a > 0.5) {
+            // A solid box around the text hides any picture that is not inside that box.
+            return document.elementsFromPoint(x, y).find((n): n is HTMLImageElement => n instanceof HTMLImageElement && own!.contains(n)) ?? null;
+        }
+    }
+    return document.elementsFromPoint(x, y).find((n): n is HTMLImageElement => n instanceof HTMLImageElement) ?? null;
+}
+
+let overPictures: Array<{el: Element; img: HTMLImageElement}> = [];
+let faint: Array<{el: Element; text: RGB; bg: RGB}> = [];
+let badges: Array<Array<{n: Element; fill: string}>> = [];
+
+/** The nearest colour to the text's own that reads well, so a faint blue link becomes a clearer blue one. */
+function lifted(text: RGB, bg: RGB): RGB {
+    const goal = ratio(WHITE, bg) >= ratio(BLACK, bg) ? WHITE : BLACK;
+    for (let k = 0.1; k < 1; k += 0.1) {
+        const mix = text.map((v, i) => Math.round(v + (goal[i] - v) * k)) as RGB;
+        if (ratio(mix, bg) >= READABLE) {
+            return mix;
+        }
+    }
+    return goal;
+}
+
+/** Text its author made easy to read must stay so. Text that was always pale is only lifted when very faint. */
+function checkFaint() {
+    const batch = faint.filter(({el}) => el.isConnected);
+    faint = [];
+    if (!style || !batch.length) {
+        return;
+    }
+    const wasReadable = asAuthored(document.documentElement, () => batch.map(({el}) => {
+        const text = read(getComputedStyle(el).color);
+        const bg = backdrop(el, WHITE);
+        return Boolean(text && bg && ratio(text.c, bg) >= READABLE);
+    }));
+    batch.forEach(({el, text, bg}, i) => {
+        if (wasReadable[i] || ratio(text, bg) < MIN_TEXT) {
+            ink(el, `rgb(${lifted(text, bg).join(', ')})`);
+        }
+    });
+}
+
+/** A symbol on a filled disc keeps the site's own two colours when ours made them alike. */
+function checkBadges() {
+    const batch = badges;
+    badges = [];
+    if (!style || !batch.length) {
+        return;
+    }
+    const own = asAuthored(document.documentElement, () => batch.map((shapes) => shapes.map(({n}) => getComputedStyle(n).fill)));
+    batch.forEach((shapes, i) => {
+        const [disc, ...marks] = own[i].map(read);
+        if (disc && marks.every((m) => m && ratio(m.c, disc.c) >= MIN_TEXT)) {
+            shapes.forEach(({n}, j) => paint(n, 'fill', own[i][j]));
+        }
+    });
+}
+
+/** Text laid over a photo keeps the site's own colour when that reads better on the real pixels. */
+async function checkOverPictures() {
+    const batch = overPictures;
+    overPictures = [];
+    if (!batch.length) {
+        return;
+    }
+    const pixels = await Promise.all(batch.map(({img}) => pixelsOf(img)));
+    if (!style) {
+        return;
+    }
+    const own = asAuthored(document.documentElement, () => batch.map(({el}) => getComputedStyle(el).color));
+    batch.forEach(({el, img}, i) => {
+        const px = pixels[i];
+        const part = px && under(img, px, el.getBoundingClientRect());
+        const now = read(getComputedStyle(el).color);
+        const authored = read(own[i]);
+        const base = part && part.a < 0.95 ? backdrop(el) : [0, 0, 0] as RGB;
+        if (!part || !now || !authored || !base) {
+            return;
+        }
+        const behind = part.c.map((v, j) => v * part.a + base[j] * (1 - part.a)) as RGB;
+        if (ratio(now.c, behind) < 4.5 && ratio(authored.c, behind) > ratio(now.c, behind) * 1.2) {
+            ink(el, own[i]);
+        }
+    });
+}
+
+const BASE_RULES = [
+    'img[data-gloam-logo]{filter:invert(1) hue-rotate(180deg)!important}',
+    'canvas[data-gloam-canvas]{filter:invert(.9) hue-rotate(180deg)!important}',
+    'svg [data-gloam-glyph]{fill:#e8e6e3!important}',
+];
+const inks = new Set<string>();
+
+const ATTRIBUTES = {color: 'data-gloam-ink', fill: 'data-gloam-fill'};
+
+/** Single-page apps sometimes rebuild <head> and drop our style element, along with the rules added to it. */
+function keepStyle() {
+    if (style && !style.isConnected) {
+        (document.head ?? document.documentElement).append(style);
+        activate(style);
+        // A reconnected style starts afresh, except where a page's policy has us use a sheet of our own.
+        if (style.sheet?.cssRules.length === BASE_RULES.length) {
+            inks.forEach((rule) => style!.sheet?.insertRule(rule));
+        }
+    }
+}
+
+function paint(el: Element, property: 'color' | 'fill', colour: string) {
+    const rule = `[${ATTRIBUTES[property]}="${CSS.escape(colour)}"]{${property}:${colour}!important}`;
+    if (!inks.has(rule)) {
+        inks.add(rule);
+        style?.sheet?.insertRule(rule);
+    }
+    el.setAttribute(ATTRIBUTES[property], colour);
+}
+
+const ink = (el: Element, colour: string) => paint(el, 'color', colour);
+
+/** A see-through logo drawn only in dark ink disappears on a dark page, so its lightness is flipped. */
+async function checkLogo(img: HTMLImageElement) {
+    const r = img.getBoundingClientRect();
+    if (r.width > 400 || r.height > 160 || r.width < 8 || r.height < 8 || getComputedStyle(img).filter !== 'none') {
+        return;
+    }
+    const bg = backdrop(img);
+    if (!bg || luminance(bg) > 0.2) {
+        return;
+    }
+    const px = await pixelsOf(img);
+    if (!px || !style || !img.isConnected) {
+        return;
+    }
+    let clear = 0;
+    let solid = 0;
+    let faint = 0;
+    for (let i = 0; i < px.data.length; i += 4) {
+        const a = px.data[i + 3];
+        if (a < 40) {
+            clear++;
+        } else if (a > 160) {
+            solid++;
+            faint += +(ratio([px.data[i], px.data[i + 1], px.data[i + 2]], bg) < MIN_ICON);
+        }
+    }
+    if (clear > (px.w * px.h) * 0.15 && solid > 8 && faint > solid * 0.85) {
+        img.setAttribute('data-gloam-logo', '');
+    }
+}
+
+const canvasChecked = new WeakMap<HTMLCanvasElement, number>();
+
+/** Drawing apps paint their own white sheet, which no stylesheet can darken, so its lightness is flipped. */
+function checkCanvas(canvas: HTMLCanvasElement) {
+    const now = performance.now();
+    const r = canvas.getBoundingClientRect();
+    if (r.width * r.height < innerWidth * innerHeight * 0.2 || now - (canvasChecked.get(canvas) ?? -Infinity) < 2000) {
+        return;
+    }
+    canvasChecked.set(canvas, now);
+    const isMarked = canvas.hasAttribute('data-gloam-canvas');
+    for (let el: Element | null = isMarked ? canvas.parentElement : canvas; el; el = el.parentElement) {
+        if (getComputedStyle(el).filter !== 'none') {
+            return;
+        }
+    }
+    const px = pixelsOfCanvas(canvas);
+    if (!px) {
+        return;
+    }
+    let white = 0;
+    for (let i = 0; i < px.data.length; i += 4) {
+        white += +(px.data[i + 3] > 240 && Math.min(px.data[i], px.data[i + 1], px.data[i + 2]) > 235);
+    }
+    // Mostly white means a sheet of paper; photos, maps and games fall well short of this.
+    canvas.toggleAttribute('data-gloam-canvas', white > px.w * px.h * 0.7);
+}
+
+function hasOwnText(el: Element): boolean {
+    for (const n of el.childNodes) {
+        if (n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function checkText(el: Element) {
+    const s = getComputedStyle(el);
+    const text = read(s.color);
+    if (!text || text.a < 0.4 || s.visibility !== 'visible' || (s as any).webkitTextFillColor !== s.color || el.closest(':disabled, [aria-disabled="true"]')) {
+        return;
+    }
+    const r = el.getBoundingClientRect();
+    const img = pictures ? pictureBehind(el, r) : null;
+    if (img) {
+        overPictures.push({el, img});
+        return;
+    }
+    const bg = backdrop(el);
+    if (bg && ratio(text.c, bg) < READABLE) {
+        faint.push({el, text: text.c, bg});
+    }
+}
+
+function checkIcon(svg: Element) {
+    const box = svg.getBoundingClientRect();
+    if (box.width > 320 || box.height > 120) {
+        return;
+    }
+    const shapes = [...svg.querySelectorAll('path, circle, rect, polygon, ellipse, text')].slice(0, 40);
+    const painted = shapes.map((n) => ({n, fill: getComputedStyle(n).fill})).filter(({fill}) => fill !== 'none' && !fill.startsWith('url'));
+    const visible = painted.filter(({fill}) => (read(fill)?.a ?? 0) > 0.2);
+    const bg = visible.length ? backdrop(svg.parentElement) : null;
+    // A multicolour picture has at least one visible shape; only an all-invisible glyph is lifted.
+    if (bg && luminance(bg) < 0.2 && visible.every(({fill}) => ratio(read(fill)!.c, bg) < MIN_ICON)) {
+        visible.forEach(({n}) => n.setAttribute('data-gloam-glyph', ''));
+        return;
+    }
+    if (visible.length > 1 && visible.length < 8) {
+        const [disc, ...marks] = visible;
+        const r = disc.n.getBoundingClientRect();
+        const colour = read(disc.fill)!.c;
+        if (r.width * r.height > box.width * box.height * 0.7 && marks.every(({fill}) => ratio(read(fill)!.c, colour) < MIN_ICON)) {
+            badges.push(visible);
+        }
+    }
+}
+
+function inView(el: Element): boolean {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+}
+
+function sweep() {
+    if (!style || document.hidden || !document.body) {
+        return;
+    }
+    if (running) {
+        again = true;
+        return;
+    }
+    running = true;
+    due = 0;
+    keepStyle();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    pictures = document.images.length > 0;
+    const slice = () => {
+        const end = performance.now() + SLICE_MS;
+        while (style && walker.nextNode()) {
+            const el = walker.currentNode as Element;
+            if (el instanceof HTMLCanvasElement && inView(el)) {
+                checkCanvas(el);
+            }
+            if (!seen.has(el)) {
+                if (el instanceof HTMLImageElement) {
+                    if (el.complete && el.naturalWidth && inView(el)) {
+                        seen.add(el);
+                        unmark(el);
+                        checkLogo(el);
+                    }
+                }
+                const isIcon = el.localName === 'svg';
+                if ((isIcon || hasOwnText(el)) && !/^(script|style|noscript|option)$/.test(el.localName) && inView(el)) {
+                    seen.add(el);
+                    unmark(el);
+                    if (isIcon) {
+                        marked(el).forEach(unmark);
+                    }
+                    (isIcon ? checkIcon : checkText)(el);
+                }
+            }
+            if (performance.now() > end) {
+                window.setTimeout(slice, 30);
+                return;
+            }
+        }
+        checkFaint();
+        checkBadges();
+        checkOverPictures();
+        running = false;
+        if (again) {
+            again = false;
+            soon(700);
+        }
+    };
+    slice();
+}
+
+/** Waits for the page to settle, but never longer than MAX_WAIT_MS on one that keeps changing. */
+function soon(delay: number) {
+    const now = performance.now();
+    due ||= now + MAX_WAIT_MS;
+    clearTimeout(timer);
+    timer = window.setTimeout(sweep, Math.max(0, Math.min(delay, due - now)));
+}
+
+const MARKS = ['data-gloam-ink', 'data-gloam-fill', 'data-gloam-glyph', 'data-gloam-logo'];
+
+function unmark(el: Element) {
+    MARKS.forEach((m) => el.removeAttribute(m));
+}
+
+const marked = (scope: Element) => scope.querySelectorAll(MARKS.map((m) => `[${m}]`).join());
+
+function onChange(records: MutationRecord[]) {
+    const scopes = new Set<Element>();
+    let stylesChanged = false;
+    for (const m of records) {
+        if (m.type === 'attributes') {
+            scopes.add(m.target as Element);
+        } else {
+            stylesChanged ||= [...m.addedNodes].some((n) => n instanceof HTMLStyleElement && !/gloam-/.test(n.className));
+        }
+    }
+    if (stylesChanged) {
+        restart();
+    } else {
+        // Many changed elements at once is a page redraw: one full pass costs less than many small ones.
+        if (scopes.size > 50) {
+            restart();
+        } else {
+            scopes.forEach((el) => {
+                seen.delete(el);
+                el.querySelectorAll('*').forEach((n) => seen.delete(n));
+            });
+        }
+    }
+    soon(700);
+}
+
+/** Every answer is worked out again on the next pass. Old marks stay until then, so nothing flickers. */
+function restart() {
+    seen = new WeakSet();
+}
+
+const onScroll = () => soon(250);
+const onLoaded = (e: Event) => {
+    if (e.target instanceof HTMLImageElement) {
+        unmark(e.target);
+        seen.delete(e.target);
+        soon(400);
+    }
+};
+
+export function startGuard() {
+    if (style) {
+        return;
+    }
+    style = cspSafe(document.createElement('style'));
+    style.className = 'darkreader gloam-guard';
+    style.textContent = BASE_RULES.join('\n');
+    (document.head ?? document.documentElement).append(style);
+    activate(style);
+    observer = new MutationObserver((mutations) => {
+        // A page that swaps in a new <head> takes this with it.
+        keepStyle();
+        onChange(mutations);
+    });
+    observer.observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'src', 'srcset']});
+    addEventListener('load', onLoaded, true);
+    addEventListener('scroll', onScroll, {passive: true, capture: true});
+    soon(400);
+}
+
+export function stopGuard() {
+    clearTimeout(timer);
+    observer?.disconnect();
+    removeEventListener('load', onLoaded, true);
+    removeEventListener('scroll', onScroll, {capture: true});
+    style?.remove();
+    style = null;
+    seen = new WeakSet();
+    inks.clear();
+    overPictures = [];
+    faint = [];
+    badges = [];
+    forgetPixels();
+    due = 0;
+    running = again = false;
+    marked(document.documentElement).forEach(unmark);
+    document.querySelectorAll('[data-gloam-canvas]').forEach((el) => el.removeAttribute('data-gloam-canvas'));
+}

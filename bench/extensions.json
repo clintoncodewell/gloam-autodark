@@ -1,0 +1,46 @@
+[
+ {
+  "name": "none-light",
+  "path": null,
+  "appearance": "light",
+  "modes": [
+   "settle"
+  ]
+ },
+ {
+  "name": "gloam-light",
+  "path": "ext/gloam",
+  "appearance": "light",
+  "ranSelector": "html[data-gloam]",
+  "appliedSelector": "html[data-gloam=\"darkened\"]",
+  "modes": [
+   "settle"
+  ]
+ },
+ {
+  "name": "none",
+  "path": null,
+  "appearance": "dark"
+ },
+ {
+  "name": "dr124",
+  "path": "ext/dr124",
+  "appearance": "dark",
+  "ranSelector": "style.darkreader, html[data-darkreader-mode]",
+  "appliedSelector": "html[data-darkreader-mode]"
+ },
+ {
+  "name": "dr138",
+  "path": "ext/dr138",
+  "appearance": "dark",
+  "ranSelector": "style.darkreader, html[data-darkreader-mode]",
+  "appliedSelector": "html[data-darkreader-mode]"
+ },
+ {
+  "name": "gloam",
+  "path": "ext/gloam",
+  "appearance": "dark",
+  "ranSelector": "html[data-gloam]",
+  "appliedSelector": "html[data-gloam=\"darkened\"]"
+ }
+]

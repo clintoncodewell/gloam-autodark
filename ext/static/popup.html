@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Gloam</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+  <section class="site" aria-label="This site">
+    <label class="row" for="site-on">
+      <span class="host" id="host">This page</span>
+      <input type="checkbox" switch id="site-on" aria-describedby="status">
+    </label>
+    <p id="status" role="status"></p>
+    <button type="button" id="force" hidden></button>
+  </section>
+
+  <fieldset class="modes">
+    <legend>Darken pages</legend>
+    <div class="segments">
+      <label><input type="radio" name="mode" value="auto"><span>With my Mac</span></label>
+      <label><input type="radio" name="mode" value="on"><span>Always</span></label>
+      <label><input type="radio" name="mode" value="off"><span>Never</span></label>
+    </div>
+  </fieldset>
+
+  <section class="look" aria-label="Look">
+    <label for="brightness">Brightness</label><input type="range" id="brightness" min="50" max="130" step="5"><output for="brightness"></output>
+    <label for="contrast">Contrast</label><input type="range" id="contrast" min="60" max="140" step="5"><output for="contrast"></output>
+    <label for="sepia">Warmth</label><input type="range" id="sepia" min="0" max="60" step="5"><output for="sepia"></output>
+    <button type="button" id="reset">Reset look</button>
+  </section>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

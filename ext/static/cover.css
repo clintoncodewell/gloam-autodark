@@ -1,0 +1,7 @@
+/* Holds the page dark until content.js has decided. It ends by itself after 2.5 s if the script never runs. */
+@media screen and (prefers-color-scheme: dark) {
+  html:not([data-gloam]) { animation: gloam-hold-root 2.5s !important; }
+  html:not([data-gloam]) > body { animation: gloam-hold-body 2.5s !important; }
+}
+@keyframes gloam-hold-root { from, to { background: #181a1b; } }
+@keyframes gloam-hold-body { from, to { opacity: 0; } }

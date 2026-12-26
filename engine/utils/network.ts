@@ -1,0 +1,169 @@
+import {isFirefox} from './platform';
+import {getDuration} from './time';
+
+declare const __TEST__: boolean;
+
+declare global {
+    interface RequestInit {
+        targetAddressSpace?: string;
+    }
+}
+
+async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined): Promise<Response> {
+    const sameOrigin = origin && url.startsWith(`${origin}/`);
+    const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
+    const credentials = sameOrigin ? undefined : 'omit';
+    // Another site's redirect could lead to an address inside the user's network, so none is followed.
+    // The site's own stylesheet may redirect: this repeats the request the page has already made.
+    const redirect = mimeType === 'text/css' && sameOrigin ? 'follow' : 'error';
+    // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';
+    const response = await fetch(
+        url,
+        {
+            cache,
+            credentials,
+            referrer: origin,
+            redirect,
+            // targetAddressSpace,
+        },
+    );
+
+    // Firefox bug, content type is "application/x-unknown-content-type"
+    if (isFirefox && mimeType === 'text/css' && url.startsWith('moz-extension://') && url.endsWith('.css')) {
+        return response;
+    }
+
+    const contentType = response.headers.get('Content-Type');
+    if (mimeType && !(contentType === mimeType || contentType?.startsWith(`${mimeType};`))) {
+        throw new Error(`Mime type mismatch when loading ${url}`);
+    }
+
+    if (response.redirected && response.url && new URL(response.url).origin !== origin && shouldIgnoreCors(new URL(response.url))) {
+        throw new Error('Cross-origin limit reached');
+    }
+
+    if (!response.ok) {
+        throw new Error(`Unable to load ${url} ${response.status} ${response.statusText}`);
+    }
+
+    return response;
+}
+
+export async function loadAsDataURL(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
+    return await readResponseAsDataURL(response);
+}
+
+export async function loadAsBlob(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<Blob> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
+    return await response.blob();
+}
+
+export async function readResponseAsDataURL(response: Response): Promise<string> {
+    const blob = await response.blob();
+    const dataURL = await (new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    }));
+    return dataURL;
+}
+
+export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
+    return await response.text();
+}
+
+const FAILURE_THRESHOLD = 16;
+const FAILURE_TTL = getDuration({minutes: 10});
+const failureCounters = new Map<string, number>();
+const failureExpires = new Map<string, number>();
+
+export function hasTooManyFailures(origin: string): boolean {
+    const failures = failureCounters.get(origin);
+    if (failures == null) {
+        return false;
+    }
+    if (Date.now() > (failureExpires.get(origin) ?? 0)) {
+        failureCounters.delete(origin);
+        failureExpires.delete(origin);
+        return false;
+    }
+    return failures >= FAILURE_THRESHOLD;
+}
+
+export function countRequestFailure(origin: string): void {
+    const now = Date.now();
+    const expires = failureExpires.get(origin) ?? 0;
+    failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
+    failureExpires.set(origin, now + FAILURE_TTL);
+}
+
+const checkedOrigins = new Set<string>();
+const localAliases = [
+    '127-0-0-1.org.uk',
+    '42foo.com',
+    'domaincontrol.com',
+    'fbi.com',
+    'fuf.me',
+    'lacolhost.com',
+    'local.sisteminha.com',
+    'localfabriek.nl',
+    'localhost',
+    'localhst.co.uk',
+    'localmachine.info',
+    'localmachine.name',
+    'localtest.me',
+    'lvh.me',
+    'mouse-potato.com',
+    'nip.io',
+    'sslip.io',
+    'vcap.me',
+    'xip.io',
+    'yoogle.com',
+];
+const localSubDomains = [
+    '.corp',
+    '.direct',
+    '.home',
+    '.internal',
+    '.intranet',
+    '.lan',
+    '.local',
+    '.localdomain',
+    '.test',
+    '.zz',
+    ...localAliases.map((alias) => `.${alias}`),
+];
+
+function isIPHost(hostname: string): boolean {
+    if (hostname.startsWith('[')) {
+        return true;
+    }
+    const labels = hostname.split('.');
+    const last = labels[labels.length - 1];
+    return /^(0x[0-9a-f]+|\d+)$/i.test(last);
+}
+
+export function shouldIgnoreCors(url: URL) {
+    if (__TEST__) {
+        return false;
+    }
+    const {port, protocol} = url;
+    const hostname = url.hostname.endsWith('.') ? url.hostname.slice(0, -1) : url.hostname;
+    if (checkedOrigins.has(url.origin)) {
+        return false;
+    }
+    if (
+        protocol !== 'https:' ||
+        port !== '' ||
+        localAliases.includes(hostname) ||
+        localSubDomains.some((sub) => hostname.endsWith(sub)) ||
+        isIPHost(hostname)
+    ) {
+        return true;
+    }
+    checkedOrigins.add(url.origin);
+    return false;
+}

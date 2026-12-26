@@ -1,0 +1,239 @@
+import {DEFAULT_THEME} from '../../engine/defaults';
+import type {DetectorHint, DynamicThemeFix, Theme} from '../../engine/definitions';
+import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../engine/inject/dynamic-theme';
+import {learnPolicy} from '../../engine/inject/dynamic-theme/csp';
+import {isURLInList} from '../../engine/utils/url';
+import {startGuard, stopGuard} from './guard';
+import {pageIsDark} from './native';
+import {api, bucketsFor, siteKey, withDefaults} from './shared';
+import type {Settings} from './shared';
+
+type State = 'waiting' | 'darkened' | 'native' | 'off';
+
+const root = document.documentElement;
+const isFrame = window !== window.top;
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const THEME_ATTRIBUTES = ['class', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'];
+const STYLE_WAIT_MS = 1500;
+
+let settings: Settings;
+let fixes: DynamicThemeFix[] = [];
+let hint: DetectorHint | null = null;
+let listedDark = false;
+let state: State = 'waiting';
+let watching = false;
+
+function topHost(): string {
+    const chain = (location as any).ancestorOrigins as DOMStringList | undefined;
+    try {
+        return siteKey(new URL(isFrame && chain?.length ? chain[chain.length - 1] : location.href).hostname);
+    } catch {
+        return siteKey(location.hostname);
+    }
+}
+
+async function load() {
+    const buckets = bucketsFor(location.hostname);
+    const got = await api.storage.local.get(['settings', ...buckets.map((b) => `s:${b}`)]);
+    settings = withDefaults(got.settings);
+    const entries = buckets.map((b) => got[`s:${b}`]).filter(Boolean);
+    fixes = entries.flatMap((e: any) => e.fixes ?? []);
+    hint = entries.flatMap((e: any) => e.hints ?? []).find((h: DetectorHint) => isURLInList(location.href, h.url as string[])) ?? null;
+    listedDark = entries.some((e: any) => e.dark && isURLInList(location.href, e.dark));
+}
+
+function wanted(): boolean {
+    return settings.sites[topHost()] !== 'off' && (settings.mode === 'on' || (settings.mode === 'auto' && systemDark.matches));
+}
+
+function set(next: State) {
+    state = next;
+    if (root.dataset.gloam !== next) {
+        root.dataset.gloam = next;
+    }
+}
+
+function stylesReady(): boolean {
+    if (!document.body) {
+        return false;
+    }
+    for (const link of document.head?.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet" i][href]') ?? []) {
+        if (!link.sheet && !link.disabled && (!link.media || matchMedia(link.media).matches)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * WebKit paints nothing, so the window stays white, until the head stylesheets arrive or a script asks for a layout.
+ * Asking once the body exists puts our dark cover on screen straight away; the cover hides the unstyled content.
+ */
+function paintCover() {
+    if (document.body && !isFrame && root.dataset.gloam === undefined) {
+        void root.offsetHeight;
+    }
+}
+
+function whenStylesReady(): Promise<void> {
+    return new Promise((resolve) => {
+        if (stylesReady()) {
+            resolve();
+            return;
+        }
+        const check = () => stylesReady() && done();
+        const observer = new MutationObserver(() => {
+            paintCover();
+            check();
+        });
+        const timer = setTimeout(() => done(), STYLE_WAIT_MS);
+        const done = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            document.removeEventListener('load', check, true);
+            document.removeEventListener('error', check, true);
+            resolve();
+        };
+        observer.observe(root, {childList: true});
+        paintCover();
+        // Stylesheet load events do not bubble but can be captured.
+        document.addEventListener('load', check, true);
+        document.addEventListener('error', check, true);
+    });
+}
+
+function hasNativeDark(themeOnly: boolean): boolean {
+    if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme) {
+        return false;
+    }
+    if (hint?.systemTheme && systemDark.matches) {
+        return true;
+    }
+    if (hint?.target && hint.match?.length) {
+        const target = document.querySelector(hint.target);
+        // Some marks only mean "can be dark" (MDN's is "light dark"), so on a light Mac the page itself is measured below.
+        if (systemDark.matches && target?.matches(hint.match.join(', '))) {
+            return true;
+        }
+    }
+    return listedDark || pageIsDark(root, themeOnly);
+}
+
+function themeNow(): Theme {
+    return {...DEFAULT_THEME, mode: 1, brightness: settings.brightness, contrast: settings.contrast, sepia: settings.sepia};
+}
+
+let decision = 0;
+
+async function darken() {
+    const mine = ++decision;
+    await learnPolicy();
+    if (mine !== decision) {
+        return;
+    }
+    createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
+    set('darkened');
+    startGuard();
+}
+
+function lighten(next: State) {
+    decision++;
+    if (state === 'darkened') {
+        stopGuard();
+        removeDynamicTheme();
+    }
+    set(next);
+}
+
+function decide(themeOnly = false) {
+    if (!wanted()) {
+        lighten('off');
+    } else if (hasNativeDark(themeOnly && state === 'darkened')) {
+        lighten('native');
+    } else if (state !== 'darkened') {
+        darken().catch(() => set('off'));
+    }
+}
+
+let recheckTimer = 0;
+function recheckSoon(delay = 200, themeOnly = false) {
+    clearTimeout(recheckTimer);
+    recheckTimer = window.setTimeout(() => decide(themeOnly), delay);
+}
+
+/** Sites switch theme late (after load) or when the user presses their own theme button. */
+function watch() {
+    if (watching) {
+        return;
+    }
+    watching = true;
+    const observer = new MutationObserver(() => recheckSoon(200, true));
+    observer.observe(root, {attributes: true, attributeFilter: THEME_ATTRIBUTES});
+    if (document.body) {
+        observer.observe(document.body, {attributes: true, attributeFilter: THEME_ATTRIBUTES});
+    }
+    if (document.readyState === 'complete') {
+        recheckSoon(800);
+    } else {
+        addEventListener('load', () => recheckSoon(800), {once: true});
+    }
+}
+
+/** Hidden and pixel-sized frames are never seen, so they cost nothing until they grow. */
+function whenVisibleSize(): Promise<void> {
+    const seen = () => innerWidth * innerHeight >= 2500;
+    if (!isFrame || seen()) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        const onResize = () => {
+            if (seen()) {
+                removeEventListener('resize', onResize);
+                resolve();
+            }
+        };
+        addEventListener('resize', onResize);
+    });
+}
+
+async function run() {
+    if (!wanted()) {
+        lighten('off');
+        return;
+    }
+    await whenVisibleSize();
+    await whenStylesReady();
+    decide();
+    watch();
+}
+
+async function main() {
+    if (!(root instanceof HTMLElement) || (globalThis as any).__gloam) {
+        return;
+    }
+    (globalThis as any).__gloam = true;
+    api.runtime.onMessage.addListener((m: any, _: any, reply: (r: any) => void) => {
+        if (m?.t === 'status' && !isFrame) {
+            reply({state, host: topHost()});
+        }
+        return false;
+    });
+    await load();
+    systemDark.addEventListener('change', () => run());
+    api.storage.onChanged.addListener((changes: any, area: string) => {
+        if (area !== 'local' || !changes.settings) {
+            return;
+        }
+        settings = withDefaults(changes.settings.newValue);
+        if (state === 'darkened' && wanted()) {
+            createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
+        }
+        run();
+    });
+    await run();
+}
+
+main().catch(() => {
+    // Never leave a page covered.
+    root.dataset.gloam = 'off';
+});

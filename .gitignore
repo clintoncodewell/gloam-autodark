@@ -10,3 +10,13 @@ DerivedData/
 # DarkReader upstream build artifacts
 darkreader-src/build/
 darkreader-src/node_modules/
+
+# Gloam
+/ext/dist/
+/ext/node_modules/
+/bench/ext/
+/bench/results/
+bench/ext/
+bench/results/
+__pycache__/
+/.state/

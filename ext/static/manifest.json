@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Gloam",
+  "description": "Dark mode for every site. Nothing leaves your Mac.",
+  "version": "1.0.0",
+  "icons": {"48": "icons/48.png", "128": "icons/128.png", "256": "icons/256.png"},
+  "action": {"default_popup": "popup.html", "default_title": "Gloam", "default_icon": {"16": "icons/tool-16.png", "32": "icons/tool-32.png"}},
+  "background": {"service_worker": "background.js"},
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "commands": {"toggle-site": {"suggested_key": {"default": "Alt+Shift+D"}, "description": "Turn Gloam on or off for this site"}}
+}
