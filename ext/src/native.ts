@@ -6,7 +6,17 @@ function lightness(css: string): {l: number; a: number} {
     return c ? {l: getSRGBLightness(c.r, c.g, c.b), a: c.a ?? 1} : {l: 1, a: 0};
 }
 
-let still: CSSStyleSheet | null = null;
+const stillSheets = new Map<string, CSSStyleSheet>();
+
+function stillSheet(selector: string): CSSStyleSheet {
+    let sheet = stillSheets.get(selector);
+    if (!sheet) {
+        sheet = new CSSStyleSheet({media: CSP_SHEET_MEDIA});
+        sheet.replaceSync(`${selector}{transition-duration:0s!important;transition-delay:0s!important}`);
+        stillSheets.set(selector, sheet);
+    }
+    return sheet;
+}
 
 /** Runs a read with our cover and engine switched off, so it sees the page as its author painted it. */
 export function asAuthored<T>(root: HTMLElement, read: () => T): T {
@@ -23,10 +33,8 @@ export function asAuthored<T>(root: HTMLElement, read: () => T): T {
     // Without this, a page that animates its colours would report the ones it is animating away from.
     // Zero length, not `none`: that would cancel animations already running, and dialogs that wait for one would stick.
     // Never a style element: this runs again and again, and each one could send the site's policy report.
-    if (!still) {
-        still = new CSSStyleSheet({media: CSP_SHEET_MEDIA});
-        still.replaceSync('*,*::before,*::after{transition-duration:0s!important;transition-delay:0s!important}');
-    }
+    // Before the engine starts only our cover is switched off, and that touches two elements, not the whole page.
+    const still = stillSheet(before === undefined && !active.length ? 'html,body' : '*,*::before,*::after');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
     active.forEach((s) => (s.disabled = true));
     try {

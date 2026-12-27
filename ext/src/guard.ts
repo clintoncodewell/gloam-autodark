@@ -22,6 +22,7 @@ let running = false;
 let again = false;
 let pictures = false;
 let seen = new WeakSet<Element>();
+let retried = new WeakSet<Element>();
 
 function read(css: string): {c: RGB; a: number} | null {
     const v = parseColorWithCache(css);
@@ -92,54 +93,59 @@ function lifted(text: RGB, bg: RGB): RGB {
     return goal;
 }
 
-/** Text its author made easy to read must stay so. Text that was always pale is only lifted when very faint. */
-function checkFaint() {
-    const batch = faint.filter(({el}) => el.isConnected);
+/** Settles everything the sweep was unsure about. Seeing the page as authored restyles all of it, so it is done once for all three. */
+function settle() {
+    const texts = faint.filter(({el}) => el.isConnected);
+    const discs = badges;
+    const overs = overPictures;
     faint = [];
-    if (!style || !batch.length) {
+    badges = [];
+    overPictures = [];
+    if (!style || !(texts.length || discs.length || overs.length)) {
         return;
     }
-    const wasReadable = asAuthored(document.documentElement, () => batch.map(({el}) => {
-        const text = read(getComputedStyle(el).color);
-        const bg = backdrop(el, WHITE);
-        return Boolean(text && bg && ratio(text.c, bg) >= READABLE);
+    const own = asAuthored(document.documentElement, () => ({
+        readable: texts.map(({el}) => {
+            const text = read(getComputedStyle(el).color);
+            const bg = backdrop(el, WHITE);
+            return Boolean(text && bg && ratio(text.c, bg) >= READABLE);
+        }),
+        fills: discs.map((shapes) => shapes.map(({n}) => getComputedStyle(n).fill)),
+        colours: overs.map(({el}) => getComputedStyle(el).color),
     }));
-    batch.forEach(({el, text, bg}, i) => {
-        if (wasReadable[i] || ratio(text, bg) < MIN_TEXT) {
+    // Text its author made easy to read must stay so. Text that was always pale is only lifted when very faint.
+    texts.forEach(({el, text, bg}, i) => {
+        if (own.readable[i] || ratio(text, bg) < MIN_TEXT) {
             ink(el, `rgb(${lifted(text, bg).join(', ')})`);
         }
     });
-}
-
-/** A symbol on a filled disc keeps the site's own two colours when ours made them alike. */
-function checkBadges() {
-    const batch = badges;
-    badges = [];
-    if (!style || !batch.length) {
-        return;
-    }
-    const own = asAuthored(document.documentElement, () => batch.map((shapes) => shapes.map(({n}) => getComputedStyle(n).fill)));
-    batch.forEach((shapes, i) => {
-        const [disc, ...marks] = own[i].map(read);
+    // A symbol on a filled disc keeps the site's own two colours when ours made them alike.
+    discs.forEach((shapes, i) => {
+        const [disc, ...marks] = own.fills[i].map(read);
         if (disc && marks.every((m) => m && ratio(m.c, disc.c) >= MIN_TEXT)) {
-            shapes.forEach(({n}, j) => paint(n, 'fill', own[i][j]));
+            shapes.forEach(({n}, j) => paint(n, 'fill', own.fills[i][j]));
         }
     });
+    overs.length && checkOverPictures(overs, own.colours);
 }
 
 /** Text laid over a photo keeps the site's own colour when that reads better on the real pixels. */
-async function checkOverPictures() {
-    const batch = overPictures;
-    overPictures = [];
-    if (!batch.length) {
-        return;
-    }
+async function checkOverPictures(batch: typeof overPictures, own: string[]) {
+    const shown = batch.map(({el}) => getComputedStyle(el).color);
     const pixels = await Promise.all(batch.map(({img}) => pixelsOf(img)));
     if (!style) {
         return;
     }
-    const own = asAuthored(document.documentElement, () => batch.map(({el}) => getComputedStyle(el).color));
     batch.forEach(({el, img}, i) => {
+        // Its colour changed while the picture was being read, so what we know of it is out of date. Look once more.
+        if (getComputedStyle(el).color !== shown[i]) {
+            if (!retried.has(el)) {
+                retried.add(el);
+                seen.delete(el);
+                soon(700);
+            }
+            return;
+        }
         const px = pixels[i];
         const part = px && under(img, px, el.getBoundingClientRect());
         const now = read(getComputedStyle(el).color);
@@ -345,9 +351,7 @@ function sweep() {
                 return;
             }
         }
-        checkFaint();
-        checkBadges();
-        checkOverPictures();
+        settle();
         running = false;
         if (again) {
             again = false;
@@ -402,6 +406,7 @@ function onChange(records: MutationRecord[]) {
 /** Every answer is worked out again on the next pass. Old marks stay until then, so nothing flickers. */
 function restart() {
     seen = new WeakSet();
+    retried = new WeakSet();
 }
 
 const onScroll = () => soon(250);
@@ -441,6 +446,7 @@ export function stopGuard() {
     style?.remove();
     style = null;
     seen = new WeakSet();
+    retried = new WeakSet();
     inks.clear();
     overPictures = [];
     faint = [];

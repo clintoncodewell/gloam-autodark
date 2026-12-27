@@ -69,7 +69,7 @@ cpSync(resolve(here, '../LICENSES.txt'), join(dist, 'LICENSES.txt'));
 const version = createHash('sha256').update(data).digest('hex').slice(0, 12);
 await build({
     entryPoints: ['content', 'proxy', 'background', 'popup'].map((n) => join(here, 'src', `${n}.ts`)),
-    outdir: dist, bundle: true, minify: true, format: 'iife', target: 'safari18', legalComments: 'none',
+    outdir: dist, bundle: true, minify: true, tsconfigRaw: '{}', format: 'iife', target: 'safari18', legalComments: 'none',
     define: {...flags, __DATA_VERSION__: JSON.stringify(version)}, plugins: [plus], logLevel: 'warning',
 });
 console.log(`EXT_OK ${dist} (site data ${version}, ${dropped} remote addresses removed)`);

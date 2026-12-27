@@ -20,3 +20,4 @@ bench/ext/
 bench/results/
 __pycache__/
 /.state/
+/scripts/local.env

@@ -14,7 +14,9 @@ const root = document.documentElement;
 const isFrame = window !== window.top;
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const THEME_ATTRIBUTES = ['class', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'];
+const THEME_WORD = /dark|light|night|day|theme|mode|scheme|skin|colou?r|black|white|contrast/i;
 const STYLE_WAIT_MS = 1500;
+const QUIET_GAP_MS = 10000;
 
 let settings: Settings;
 let fixes: DynamicThemeFix[] = [];
@@ -156,9 +158,47 @@ function decide(themeOnly = false) {
 }
 
 let recheckTimer = 0;
+let quietTimer = 0;
+let lastQuiet = -Infinity;
+let lastChange = 0;
 function recheckSoon(delay = 200, themeOnly = false) {
     clearTimeout(recheckTimer);
+    clearTimeout(quietTimer);
+    quietTimer = 0;
     recheckTimer = window.setTimeout(() => decide(themeOnly), delay);
+}
+
+/** Measuring restyles the whole page twice, so a class that does not sound like a theme waits its turn. */
+function soundsLikeTheme(records: MutationRecord[]): boolean {
+    return records.some((m) => {
+        if (m.attributeName !== 'class') {
+            return true;
+        }
+        const before = new Set((m.oldValue ?? '').split(/\s+/));
+        const now = new Set((m.target as Element).classList);
+        return [...before].some((c) => !now.has(c) && THEME_WORD.test(c)) || [...now].some((c) => !before.has(c) && THEME_WORD.test(c));
+    });
+}
+
+function recheckQuietly() {
+    lastChange = performance.now();
+    if (quietTimer) {
+        return;
+    }
+    // While the page loads, wait longer: the check that follows loading usually gets there first and replaces this one.
+    const least = document.readyState === 'complete' ? 200 : 3000;
+    const check = () => {
+        const settling = lastChange + 200 - performance.now();
+        if (settling > 1 && performance.now() < due + 1000) {
+            quietTimer = window.setTimeout(check, settling);
+            return;
+        }
+        quietTimer = 0;
+        lastQuiet = performance.now();
+        decide(true);
+    };
+    const due = Math.max(lastChange + least, lastQuiet + QUIET_GAP_MS);
+    quietTimer = window.setTimeout(check, due - lastChange);
 }
 
 /** Sites switch theme late (after load) or when the user presses their own theme button. */
@@ -167,10 +207,17 @@ function watch() {
         return;
     }
     watching = true;
-    const observer = new MutationObserver(() => recheckSoon(200, true));
-    observer.observe(root, {attributes: true, attributeFilter: THEME_ATTRIBUTES});
+    const observer = new MutationObserver((records) => {
+        // Just after a click or key press it may be the site's own theme button, whatever its class is called.
+        if (navigator.userActivation?.isActive || soundsLikeTheme(records)) {
+            recheckSoon(200, true);
+        } else {
+            recheckQuietly();
+        }
+    });
+    observer.observe(root, {attributes: true, attributeOldValue: true, attributeFilter: THEME_ATTRIBUTES});
     if (document.body) {
-        observer.observe(document.body, {attributes: true, attributeFilter: THEME_ATTRIBUTES});
+        observer.observe(document.body, {attributes: true, attributeOldValue: true, attributeFilter: THEME_ATTRIBUTES});
     }
     if (document.readyState === 'complete') {
         recheckSoon(800);

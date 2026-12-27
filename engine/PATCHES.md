@@ -6,7 +6,7 @@ Dark Reader 4.9.138 `src/` (MIT, see LICENSE). Changes made here:
 - `inject/dynamic-theme/index.ts`: the page-world proxy is always started by event, never by an inline script.
 - `inject/dynamic-theme/network.ts`: rewritten as a single request and reply.
 - `utils/network.ts`: the limit of 16 other sites was shared by every tab, so darkening degraded as you browsed. `ext/src/background.ts` now limits each page instead.
-- `inject/dynamic-theme/css-rules.ts`: Safari's search for `border:` or `background:` also matched the end of custom properties such as `--topbar-border:`, which drew a border round every element on Stack Overflow.
+- `inject/dynamic-theme/css-rules.ts`: Safari's search for `border:` or `background:` also matched the end of custom properties such as `--topbar-border:`, which drew a border round every element on Stack Overflow. The fix avoids regular expression lookbehind, because Safari runs those patterns about 40 times slower.
 - `stubs/`: paid-version activation removed.
 - `inject/dynamic-theme/csp.ts` (new; used in `index.ts`, `style-manager.ts`, `adopted-style-manger.ts`, `stylesheet-proxy.ts`): when a page's `style-src` policy blocks our `<style>` elements, Safari gives them no sheet, so each is backed by an adopted sheet marked by its media text.
 - `index.ts` `removeDynamicTheme`: also removes the shadow-root invert style.

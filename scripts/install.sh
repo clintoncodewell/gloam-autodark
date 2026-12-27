@@ -20,7 +20,9 @@ if [ "$LOCAL" = 1 ]; then
 fi
 
 ssh "$HOST" 'cd ~ && for d in dev dev/gloam dev/gloam/ext dev/gloam/ext/dist dev/gloam/app dev/gloam/scripts dev/gloam/build; do [ ! -L $d ] || { echo "$d is a link, stopping"; exit 1; }; done; mkdir -p ~/dev/gloam/build ~/dev/gloam/ext'
-rsync -a --delete app scripts LICENSES.txt "$HOST:dev/gloam/"
+# The build Mac keeps its own scripts/local.env. One on this side wins, passed along as GLOAM_IDENTITY.
+if [ -z "${GLOAM_IDENTITY:-}" ] && [ -f scripts/local.env ]; then . scripts/local.env; fi
+rsync -a --delete --exclude=/scripts/local.env app scripts LICENSE LICENSES.txt "$HOST:dev/gloam/"
 rsync -a --delete ext/dist "$HOST:dev/gloam/ext/"
 # The signing key is only usable from the logged-in desktop session, so the work runs there as a one-shot job.
 ssh "$HOST" INSTALL="$INSTALL" GLOAM_IDENTITY="$(printf %q "${GLOAM_IDENTITY:-}")" bash -s <<'REMOTE'
