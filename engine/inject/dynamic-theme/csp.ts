@@ -95,14 +95,18 @@ export function learnPolicy(): Promise<void> {
                 inlineBlocked = true;
             }
         });
+        // The probe sits in a shadow tree of its own. In the page's own list of sheets, Safari would work out
+        // the style of the whole page again when it arrives and again when it leaves.
+        const host = document.createElement('span');
+        host.className = 'darkreader';
         const probe = document.createElement('style');
-        probe.className = 'darkreader';
         probe.textContent = ':not(*){}';
-        (document.head ?? document.documentElement).append(probe);
+        host.attachShadow({mode: 'closed'}).append(probe);
+        (document.head ?? document.documentElement).append(host);
         inlineBlocked ||= !probe.sheet;
         // The event is queued as a task, so give it a turn.
         setTimeout(() => {
-            probe.remove();
+            host.remove();
             resolve();
         }, 0);
     });

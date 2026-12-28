@@ -18,6 +18,8 @@ function getThemeKey(theme: Theme) {
 }
 
 const asyncQueue = createAsyncTasksQueue();
+// Gloam: image results not in yet, over all sheets. See createAsyncTasksQueue().
+let asyncWaiting = 0;
 
 interface ModifySheetOptions {
     sourceCSSRules: CSSRuleList | CSSRule[];
@@ -258,8 +260,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 const asyncDeclaration: ReadyDeclaration = {property, value: null, important, asyncKey, sourceValue};
                 readyDeclarations.push(asyncDeclaration);
                 const currentRenderId = renderId;
+                asyncWaiting++;
                 modified.then((asyncValue) => {
+                    asyncWaiting--;
                     if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
+                        asyncWaiting === 0 && asyncQueue.flush();
                         return;
                     }
                     asyncDeclaration.value = asyncValue;
@@ -268,7 +273,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                             return;
                         }
                         rebuildAsyncRule(asyncKey);
-                    });
+                    }, asyncWaiting > 0);
+                }, (err) => {
+                    asyncWaiting--;
+                    asyncWaiting === 0 && asyncQueue.flush();
+                    throw err;
                 });
             }
 

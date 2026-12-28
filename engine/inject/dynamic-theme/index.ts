@@ -21,7 +21,7 @@ import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopW
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
-import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
+import {clearColorPalette, declareAllColors, getColorPalette, registerVariablesSheet, releaseVariablesSheet, useColorVariables} from './palette';
 import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
 import type {StyleElement, StyleManager} from './style-manager';
@@ -378,6 +378,8 @@ function createShadowStaticStyleOverrides(root: ShadowRoot) {
 }
 
 function replaceCSSTemplates($cssText: string) {
+    // Gloam: a site fix may read a colour's variable by name.
+    useColorVariables($cssText);
     return $cssText.replace(/\${(.+?)}/g, (_, $color) => {
         const color = parseColorWithCache($color);
         if (color) {
@@ -861,6 +863,8 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
         if (onlyColorsChanged) {
             const palette = getColorPalette();
             clearColorPalette();
+            // Gloam: the rules already written hold the old colours as fallbacks.
+            declareAllColors();
             palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
             palette.text.forEach((color) => modifyForegroundColor(color, theme!));
             palette.border.forEach((color) => modifyBorderColor(color, theme!));
