@@ -104,11 +104,22 @@ export function learnPolicy(): Promise<void> {
         host.attachShadow({mode: 'closed'}).append(probe);
         (document.head ?? document.documentElement).append(host);
         inlineBlocked ||= !probe.sheet;
-        // The event is queued as a task, so give it a turn.
-        setTimeout(() => {
-            host.remove();
-            resolve();
-        }, 0);
+        let over = false;
+        const done = () => {
+            if (!over) {
+                over = true;
+                host.remove();
+                resolve();
+            }
+        };
+        // The event is queued as a task, so this waits for the tasks queued so far. Opening a <details> queues
+        // an event of its own behind that one, and Safari runs both before it next paints. After a timer it has
+        // painted the page as it stands, and darkening then paints it all again into a second copy of every layer.
+        const turn = document.createElement('details');
+        turn.addEventListener('toggle', done);
+        turn.open = true;
+        // The way out, should that event not come.
+        setTimeout(done, 0);
     });
     return policy;
 }
