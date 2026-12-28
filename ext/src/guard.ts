@@ -72,10 +72,30 @@ function backdrop(el: Element | null, asWritten = false): RGB | null {
     return above.reduceRight<RGB>((under, l) => under.map((v, i) => v * (1 - l.a) + l.c[i] * l.a) as RGB, solid);
 }
 
+/** Where the page's pictures sit in the window. Worked out once for each slice of a sweep, in which nothing moves. */
+let pictureBoxes: DOMRect[] | null = null;
+const MAX_PICTURE_BOXES = 1000;
+
+/**
+ * Whether any picture's box holds a point. Asking Safari what lies under a point costs far more, and most text has
+ * no picture near it. A picture found there by Safari always has the point inside its box, so this misses none.
+ */
+function nearPicture(x: number, y: number): boolean {
+    if (document.images.length > MAX_PICTURE_BOXES) {
+        // Too many boxes to be the cheaper way.
+        return true;
+    }
+    pictureBoxes ??= [...document.images].map((img) => img.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+    return pictureBoxes.some((b) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top - 1 && y <= b.bottom + 1);
+}
+
 /** The picture painted directly behind an element, if no solid layer sits between them. */
 function pictureBehind(el: Element, r: DOMRect): HTMLImageElement | null {
     const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
     const y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
+    if (!nearPicture(x, y)) {
+        return null;
+    }
     for (let own: Element | null = el; own; own = own.parentElement) {
         const bg = read(getComputedStyle(own).backgroundColor);
         if (bg && bg.a > 0.5) {
@@ -251,7 +271,7 @@ async function checkLogo(img: HTMLImageElement) {
     if (!bg || luminance(bg) > 0.2) {
         return;
     }
-    const px = await pixelsOf(img);
+    const px = await pixelsOf(img, true);
     if (!px || !style || !img.isConnected) {
         return;
     }
@@ -371,6 +391,7 @@ function sweep() {
     pictures = document.images.length > 0;
     const slice = () => {
         const end = performance.now() + SLICE_MS;
+        pictureBoxes = null;
         while (style && walker.nextNode()) {
             const el = walker.currentNode as Element;
             if (el instanceof HTMLCanvasElement && inView(el)) {

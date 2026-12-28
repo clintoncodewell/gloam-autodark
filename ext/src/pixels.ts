@@ -9,7 +9,10 @@ export interface Pixels {
 
 const MAX_SIDE = 64;
 const MAX_IMAGES = 60;
-const cache = new Map<string, Promise<Pixels | null>>();
+/** A JPEG has no see-through parts. When that is all a caller asks about, its pixels are never sent to the page. */
+const SOLID = 'solid';
+type Read = Pixels | typeof SOLID | null;
+const cache = new Map<string, Promise<Read>>();
 
 function shrink(source: CanvasImageSource, width: number, height: number): Pixels | null {
     const k = Math.min(1, MAX_SIDE / Math.max(width, height));
@@ -32,9 +35,12 @@ export function pixelsOfCanvas(canvas: HTMLCanvasElement): Pixels | null {
     }
 }
 
-async function refetch(url: string): Promise<Pixels | null> {
-    const address = await bgFetch({url, responseType: 'data-url', origin: location.origin});
+async function refetch(url: string, solidIsEnough: boolean): Promise<Read> {
+    const address = await bgFetch({url, responseType: 'data-url', origin: location.origin, solidIsEnough});
     const comma = address.indexOf(',');
+    if (solidIsEnough && comma === address.length - 1) {
+        return SOLID;
+    }
     const head = address.slice(5, comma);
     if (head.startsWith('image/svg')) {
         const copy = new Image();
@@ -42,7 +48,11 @@ async function refetch(url: string): Promise<Pixels | null> {
         await copy.decode();
         return shrink(copy, copy.naturalWidth || 64, copy.naturalHeight || 64);
     }
-    const bytes = Uint8Array.from(atob(address.slice(comma + 1)), (c) => c.charCodeAt(0));
+    const text = atob(address.slice(comma + 1));
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) {
+        bytes[i] = text.charCodeAt(i);
+    }
     const bitmap = await createImageBitmap(new Blob([bytes], {type: head.split(';')[0]}));
     try {
         return shrink(bitmap, bitmap.width, bitmap.height);
@@ -51,29 +61,56 @@ async function refetch(url: string): Promise<Pixels | null> {
     }
 }
 
-/** Resolves to null when the image cannot be read; the caller then leaves the page alone. */
-export function pixelsOf(img: HTMLImageElement): Promise<Pixels | null> {
-    const url = img.currentSrc || img.src;
-    const known = cache.get(url);
-    if (known) {
-        return known;
+function isForeign(url: string): boolean {
+    try {
+        return /^https?:/.test(url) && new URL(url).origin !== location.origin;
+    } catch {
+        return false;
     }
-    if (!url || !img.complete || !img.naturalWidth) {
-        return Promise.resolve(null);
-    }
-    if (cache.size >= MAX_IMAGES) {
+}
+
+function remember(url: string, read: Promise<Read>): Promise<Read> {
+    if (cache.size >= MAX_IMAGES && !cache.has(url)) {
         cache.delete(cache.keys().next().value!);
     }
-    const result = (async () => {
-        try {
-            return shrink(img, img.naturalWidth, img.naturalHeight);
-        } catch {
-            // The image is from another site, so the page may not read it; ask our background for a copy.
-            return /^https?:/.test(url) ? refetch(url) : null;
+    const safe = read.catch(() => null);
+    cache.set(url, safe);
+    return safe;
+}
+
+async function load(img: HTMLImageElement, url: string, solidIsEnough: boolean): Promise<Read> {
+    // A picture from another site that was not loaded as shareable can be drawn but never read back,
+    // so drawing it first would be work thrown away.
+    if (isForeign(url) && img.crossOrigin === null) {
+        return refetch(url, solidIsEnough);
+    }
+    try {
+        return shrink(img, img.naturalWidth, img.naturalHeight);
+    } catch {
+        // The image is from another site, so the page may not read it; ask our background for a copy.
+        return /^https?:/.test(url) ? refetch(url, solidIsEnough) : null;
+    }
+}
+
+/**
+ * Resolves to null when the image cannot be read; the caller then leaves the page alone.
+ * With `solidIsEnough`, also null for a picture that has no see-through parts at all.
+ */
+export async function pixelsOf(img: HTMLImageElement, solidIsEnough = false): Promise<Pixels | null> {
+    const url = img.currentSrc || img.src;
+    let read = cache.get(url);
+    if (!read) {
+        if (!url || !img.complete || !img.naturalWidth) {
+            return null;
         }
-    })().catch(() => null);
-    cache.set(url, result);
-    return result;
+        read = remember(url, load(img, url, solidIsEnough));
+    }
+    let px = await read;
+    if (px === SOLID && !solidIsEnough) {
+        // Known only to be solid so far, and now the pixels themselves are wanted.
+        px = await remember(url, refetch(url, false));
+    }
+    return px === SOLID ? null : px;
 }
 
 export function forgetPixels() {

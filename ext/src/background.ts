@@ -119,6 +119,10 @@ async function fetchForPage(m: any, sender: any) {
     if (!data.startsWith('data:image/')) {
         throw new Error('Not an image');
     }
+    // Every JPEG file starts with the same three bytes, "/9j/" in this form. The page is told only that it is one.
+    if (m.solidIsEnough && data.startsWith('/9j/', data.indexOf(',') + 1)) {
+        return 'data:image/jpeg;base64,';
+    }
     return data;
 }
 

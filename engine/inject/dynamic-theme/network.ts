@@ -4,6 +4,8 @@ interface FetchRequest {
     responseType: 'data-url' | 'text';
     mimeType?: string;
     origin: string;
+    /** For an image: a JPEG, which has no see-through parts, comes back as an empty data URL. */
+    solidIsEnough?: boolean;
 }
 
 export async function bgFetch(request: FetchRequest): Promise<string> {
