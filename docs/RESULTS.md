@@ -4,7 +4,7 @@ Measured 26 to 28 December 2026 on an Apple silicon Mac (macOS 27.2.1, Safari 27
 
 **Compared**
 
-- Dark Reader 4.9.124: the older build already in this repository.
+- Dark Reader 4.9.124: an older build, packaged for Safari.
 - Dark Reader 4.9.138: the current open-source version, which Gloam's engine is based on.
 - Gloam 1.0.0.
 - Turn Off the Lights 4.4.1 for Safari, from its public code of March 2024. The store now has a newer version, so treat its figures as a guide only.
