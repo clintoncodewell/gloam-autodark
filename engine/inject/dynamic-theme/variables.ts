@@ -444,6 +444,12 @@ export class VariablesStore {
     }
 
     private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration) {
+        // Gloam: most rules neither set nor use a variable, and their text shows it without reading each declaration.
+        // An empty value (": ;") is how Safari prints a shorthand whose var() it cannot show, so those are still read.
+        const cssText = style.cssText;
+        if (!cssText.includes('--') && !cssText.includes(': ;')) {
+            return;
+        }
         iterateCSSDeclarations(style, (property, value) => {
             if (isVariable(property)) {
                 this.inspectVariable(property, value);
