@@ -129,7 +129,18 @@ async function fetchForPage(m: any, sender: any) {
 api.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => void) => {
     if (m?.t === 'inverted') {
         // A frame knows only the origin of the page it sits in. It is told which listed pattern that page matches, never its address.
-        reply({site: INVERTED.find((p) => isURLInList(sender.tab?.url ?? '', [p])) ?? null});
+        const site = INVERTED.find((p) => isURLInList(sender.tab?.url ?? '', [p])) ?? null;
+        if (!site) {
+            reply({site});
+            return false;
+        }
+        // And whether that page was in fact inverted, or left alone. It answers once it knows.
+        api.tabs.sendMessage(sender.tab.id, {t: 'verdict'}, {frameId: 0})
+            .then((top: any) => reply({site, inverted: top?.state === 'darkened'}), () => reply({site, inverted: false}));
+        return true;
+    }
+    if (m?.t === 'turned' && sender.tab && sender.frameId === 0) {
+        api.tabs.sendMessage(sender.tab.id, {t: 'top', inverted: m.state === 'darkened'}).catch(() => {});
         return false;
     }
     if (m?.t !== 'fetch' || !sender.tab) {

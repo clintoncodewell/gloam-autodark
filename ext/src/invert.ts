@@ -1,5 +1,5 @@
 import type {InversionFix, Theme} from '../../engine/definitions';
-import {CSP_SHEET_MEDIA, adopt} from '../../engine/inject/dynamic-theme/csp';
+import {CSP_SHEET_MEDIA, WATCH_ADOPTED_EVENT, adopt} from '../../engine/inject/dynamic-theme/csp';
 
 const BACK = 'invert(100%) hue-rotate(180deg)';
 let sheet: CSSStyleSheet | null = null;
@@ -29,18 +29,17 @@ export function inversionCSS(theme: Theme, fixes: InversionFix[], isTop: boolean
 /** One sheet of our own making: no site policy stops it, and adding it does not make Safari build the page's rules again. */
 export function invert(theme: Theme, fixes: InversionFix[], isTop: boolean) {
     const css = inversionCSS(theme, fixes, isTop);
-    if (css === shown) {
-        return;
-    }
-    shown = css;
-    if (sheet) {
+    sheet ??= new CSSStyleSheet({media: CSP_SHEET_MEDIA});
+    if (css !== shown) {
+        shown = css;
         sheet.replaceSync(css);
-        return;
     }
-    sheet = new CSSStyleSheet({media: CSP_SHEET_MEDIA});
-    sheet.replaceSync(css);
+    // Each time, because the page may have replaced the list the sheet was in.
     adopt([sheet]);
+    document.dispatchEvent(new CustomEvent(WATCH_ADOPTED_EVENT));
 }
+
+export const isInverting = () => sheet !== null;
 
 export function stopInverting() {
     if (sheet) {

@@ -11,6 +11,9 @@ export const isCSPSheet = (sheet: CSSStyleSheet): boolean => sheet?.media?.media
 /** Sent by the page-world script whenever the page edits a list of adopted sheets, in place or not. */
 export const ADOPTED_EDIT_EVENT = '__gloam__adoptedEdit';
 
+/** Asks the page-world script to send that event when nothing else of the engine runs on the page. */
+export const WATCH_ADOPTED_EVENT = '__gloam__watchAdopted';
+
 const backing = new WeakMap<Element, CSSStyleSheet>();
 /** Sheets of ours with no style element, adopted by the document. Their rules must not depend on order. */
 const standing = new Set<CSSStyleSheet>();
@@ -73,11 +76,10 @@ function place(root: Root) {
  * A new style element is that cheap only when no sheet comes after it. Dropping a sheet always costs a full pass.
  */
 export function adopt(add: CSSStyleSheet[], drop: CSSStyleSheet[] = []): void {
-    const before = standing.size;
-    drop.forEach((sheet) => standing.delete(sheet));
-    const dropped = before - standing.size;
+    const dropped = drop.filter((sheet) => standing.delete(sheet)).length;
     add.forEach((sheet) => standing.add(sheet));
-    if (dropped || standing.size > before) {
+    // The page may have set a list of its own since, without ours.
+    if (dropped || add.some((sheet) => !document.adoptedStyleSheets.includes(sheet))) {
         place(document);
     }
 }

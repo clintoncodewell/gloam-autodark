@@ -2,6 +2,7 @@ import {CSP_SHEET_MEDIA, adopt, isCSPSheet} from '../../engine/inject/dynamic-th
 import {getColorOrigin} from '../../engine/inject/dynamic-theme/modify-colors';
 import {getSRGBLightness, parseColorWithCache} from '../../engine/utils/color';
 import type {RGBA} from '../../engine/utils/color';
+import {isInverting} from './invert';
 
 function lightness(css: string): {l: number; a: number} {
     const c = parseColorWithCache(css);
@@ -162,7 +163,8 @@ function look(root: HTMLElement, darkened: boolean): Look {
             const a = bg.a ?? 1;
             base = base * (1 - a) + getSRGBLightness(bg.r, bg.g, bg.b) * a;
         }
-        rest.push(s.filter, el.style.colorScheme);
+        // On an inverted page the root's filter is ours. The page had none, or it would have been taken for dark.
+        rest.push(darkened && el === root && isInverting() ? 'none' : s.filter, el.style.colorScheme);
     }
     document.querySelectorAll<HTMLMetaElement>('meta[name="color-scheme" i]').forEach((meta) => rest.push(meta.content));
     const plain = base >= 0.4 && (text.a ?? 1) > 0.5 && getSRGBLightness(text.r, text.g, text.b) <= 0.5;
@@ -193,11 +195,15 @@ export function looksTheSame(root: HTMLElement, themeOnly: boolean): boolean {
         return false;
     }
     const now = look(root, true);
+    // A site can turn dark with a filter or a colour scheme alone, and leave every colour as it was.
+    if (now.rest !== judged.look.rest) {
+        return false;
+    }
     let {base, plain} = judged;
     if (now.colours !== judged.look.colours) {
         // The engine does not always colour the base from the page's own rule, so the colours may differ on an unchanged page.
         // Dark text on a light base is a light page all the same. Light text is not taken on trust, whatever is behind it.
-        if (now.rest !== judged.look.rest || !now.plain) {
+        if (!now.plain) {
             return false;
         }
         [base, plain] = [now.base, true];

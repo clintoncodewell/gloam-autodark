@@ -23,6 +23,8 @@
   {"id": "fx-owndark", "url": "fixture:owndark.html", "tags": ["fixture", "owndark"]},
   {"id": "fx-alwaysdark", "url": "fixture:alwaysdark.html", "tags": ["fixture", "owndark"]},
   {"id": "fx-jstheme", "url": "fixture:jstheme.html", "tags": ["fixture", "owndark"]},
+  {"id": "fx-filterdark", "url": "fixture:filterdark.html", "tags": ["fixture", "owndark"]},
+  {"id": "fx-lateframe", "url": "fixture:lateframe.html", "tags": ["fixture"]},
   {"id": "fx-rows", "url": "fixture:rows.html", "tags": ["fixture"], "frames": true},
   {"id": "fx-shadow", "url": "fixture:shadow.html", "tags": ["fixture"]},
   {"id": "fx-csp", "url": "fixture:csp.html", "tags": ["fixture"]},

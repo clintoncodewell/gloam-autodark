@@ -6,10 +6,10 @@ import {build} from 'esbuild';
 // Only the text of the sheet is tested; the module that puts sheets in a page needs a page.
 const noPage = {name: 'no-page', setup: (b) => {
     b.onResolve({filter: /dynamic-theme\/csp$/}, () => ({path: 'csp', namespace: 'no-page'}));
-    b.onLoad({filter: /.*/, namespace: 'no-page'}, () => ({contents: 'export const CSP_SHEET_MEDIA = ""; export function adopt() {}'}));
+    b.onLoad({filter: /.*/, namespace: 'no-page'}, () => ({contents: 'export const CSP_SHEET_MEDIA = "", WATCH_ADOPTED_EVENT = "watch"; export function adopt(add) { globalThis.adopted.push(...add); }'}));
 }};
 const out = await build({entryPoints: [new URL('../src/invert.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm', plugins: [noPage]});
-const {inversionCSS} = await import(`data:text/javascript,${encodeURIComponent(out.outputFiles[0].text)}`);
+const {inversionCSS, invert} = await import(`data:text/javascript,${encodeURIComponent(out.outputFiles[0].text)}`);
 const data = JSON.parse(readFileSync(new URL('../dist/site-data.json', import.meta.url), 'utf8'));
 const theme = {brightness: 100, contrast: 100, sepia: 0};
 const fixes = [{url: ['*'], invert: ['img', 'video,'], noinvert: ['input'], removebg: [], css: ''}, {url: ['a.example'], invert: ['.logo'], noinvert: [], removebg: ['.card'], css: '.x{color:red}'}];
@@ -24,6 +24,16 @@ test('a page is inverted once and its pictures are turned back', () => {
     const frame = inversionCSS(theme, fixes, false);
     assert.doesNotMatch(frame, /html\{/);
     assert.match(frame, /^img,video,\.logo\{/m);
+});
+
+test('the sheet is handed over again when nothing about it changed, in case the page dropped it', () => {
+    globalThis.adopted = [];
+    globalThis.CSSStyleSheet = class { replaceSync() {} };
+    globalThis.document = {dispatchEvent() {}};
+    invert(theme, fixes, true);
+    invert(theme, fixes, true);
+    assert.equal(globalThis.adopted.length, 2);
+    assert.equal(globalThis.adopted[0], globalThis.adopted[1]);
 });
 
 test('the sliders tone an inverted page', () => {

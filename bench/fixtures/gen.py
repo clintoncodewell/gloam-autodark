@@ -38,6 +38,12 @@ w("alwaysdark.html", page("<h1>Always dark</h1>" + para.replace("#666", "#999") 
 w("jstheme.html", page("<h1>Theme class added after load</h1>" + para * 8 + "<div class=card>Card</div>",
     "body{background:#fff;color:#111}.card{background:#eee;padding:40px}html.dark body{background:#15171a;color:#ddd}html.dark .card{background:#22252a}html.dark a{color:#8ab4f8}html.dark span{color:#999!important}",
     "<script>addEventListener('load',()=>setTimeout(()=>document.documentElement.classList.add('dark'),500))</script>"))
+w("filterdark.html", page("<h1>Turned dark by a filter after load, every colour as it was</h1>" + para * 8 + "<div class=card>Card</div>",
+    "html{background:#fff}body{background:#fff;color:#111}.card{background:#eee;padding:40px}html.x1{filter:invert(1) hue-rotate(180deg)}",
+    "<script>addEventListener('load',()=>setTimeout(()=>document.documentElement.classList.add('x1'),500))</script>"))
+w("lateframe.html", page("<h1>Frames: shown from the start, unhidden later, grown later, added later</h1><iframe src=controls.html></iframe><iframe id=a src=controls.html style='display:none'></iframe><iframe id=b src=controls.html style='width:0;height:0'></iframe>"
+    "<script>addEventListener('load',()=>setTimeout(()=>{a.style.display='';b.style.cssText='';const f=document.createElement('iframe');f.src='controls.html';document.body.append(f)},700))</script>",
+    "body{background:#fff;color:#111}iframe{width:45%;height:260px;border:1px solid #999;margin:4px}"))
 w("rows.html", page("<h1>5,000 rows over 3 s</h1><table><tbody id=t></tbody></table><script>let n=0;const t0=performance.now();(function add(){const due=Math.min(5000,Math.ceil((performance.now()-t0)/3000*5000));let h='';for(;n<due;n++)h+=`<tr class='r${n%2}'><td>${n}</td><td style='color:#333'>Row number ${n}</td><td><span class=tag>tag</span></td><td>${(n*7.3).toFixed(2)}</td></tr>`;t.insertAdjacentHTML('beforeend',h);if(n<5000)requestAnimationFrame(add);else document.title='done'})()</script>",
     "body{background:#fff;color:#111}td{border:1px solid #ddd;padding:2px 12px}.r0{background:#f6f8fa}.tag{background:#def;color:#036;border-radius:4px;padding:0 4px}"))
 w("shadow.html", page("<h1>Shadow DOM</h1>" + "<x-card></x-card>" * 12 + """<script>

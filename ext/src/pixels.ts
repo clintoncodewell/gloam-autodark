@@ -108,7 +108,9 @@ export async function pixelsOf(img: HTMLImageElement, solidIsEnough = false): Pr
     let px = await read;
     if (px === SOLID && !solidIsEnough) {
         // Known only to be solid so far, and now the pixels themselves are wanted.
-        px = await remember(url, refetch(url, false));
+        // Another caller may have asked already.
+        const latest = cache.get(url);
+        px = await (latest && latest !== read ? latest : remember(url, refetch(url, false)));
     }
     return px === SOLID ? null : px;
 }

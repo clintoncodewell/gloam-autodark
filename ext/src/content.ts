@@ -25,7 +25,11 @@ let hint: DetectorHint | null = null;
 let listedDark = false;
 /** Set on a page that is darkened by inverting it, and in every frame of one. */
 let inversion: InversionFix[] | null = null;
+/** In a frame of such a page: whether the page was in fact inverted. If not, pictures stay as they are. Null until known. */
+let topInverted: boolean | null = null;
 let state: State = 'waiting';
+let settle: () => void;
+const settled = new Promise<void>((resolve) => (settle = resolve));
 let watching = false;
 
 /** The address of the page in the tab. A frame only knows that page's origin. */
@@ -54,7 +58,10 @@ async function load() {
     let site: string | undefined = isFrame ? undefined : inverts.find((i) => isURLInList(location.href, [i.site]))?.site;
     if (isFrame && inverts.some((i) => isURLInList(topAddress(), [i.site.split('/')[0]]))) {
         // Only frames of a host with inverted pages ask, and only the background knows which page they sit in.
-        site = (await api.runtime.sendMessage({t: 'inverted'}).catch(() => null))?.site;
+        const top = await api.runtime.sendMessage({t: 'inverted'}).catch(() => null);
+        site = top?.site;
+        // The page may have changed its mind, and said so, while this answer was on its way.
+        topInverted ??= Boolean(top?.inverted);
     }
     inversion = inverts.find((i) => i.site === site)?.fixes.filter((f) => f.url[0] === '*' || isURLInList(location.href, f.url)) ?? null;
 }
@@ -64,7 +71,11 @@ function wanted(): boolean {
 }
 
 function set(next: State) {
+    if (inversion && !isFrame && next !== state) {
+        api.runtime.sendMessage({t: 'turned', state: next}).catch(() => {});
+    }
     state = next;
+    settle();
     if (root.dataset.gloam !== next) {
         root.dataset.gloam = next;
     }
@@ -121,8 +132,11 @@ function whenStylesReady(): Promise<void> {
 
 /** With `glance`, a page that looks as it did when it was judged light is taken at its word and not measured again. */
 function hasNativeDark(themeOnly: boolean, glance: boolean): boolean {
-    // The page above inverts a frame whatever its colours are.
-    if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme || (inversion && isFrame)) {
+    // The page above inverts a frame whatever its colours are, or leaves it alone with itself.
+    if (inversion && isFrame) {
+        return !topInverted;
+    }
+    if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme) {
         return false;
     }
     if (hint?.systemTheme && systemDark.matches) {
@@ -201,6 +215,7 @@ function decide(themeOnly = false, sure = true) {
     } else if (hasNativeDark(themeOnly && isDarkened, isDarkened && !sure)) {
         lighten('native');
     } else if (isDarkened) {
+        inversion && paint();
         rememberLook();
     } else {
         darken().catch(() => set('off'));
@@ -292,13 +307,15 @@ function whenVisibleSize(): Promise<void> {
         return Promise.resolve();
     }
     return new Promise((resolve) => {
-        const onResize = () => {
+        // A frame's first layout may come after this script, and Safari need not report that as a resize.
+        const moments = ['resize', 'DOMContentLoaded', 'load'];
+        const check = () => {
             if (seen()) {
-                removeEventListener('resize', onResize);
+                moments.forEach((name) => removeEventListener(name, check));
                 resolve();
             }
         };
-        addEventListener('resize', onResize);
+        moments.forEach((name) => addEventListener(name, check));
     });
 }
 
@@ -325,25 +342,47 @@ async function main() {
             if (m?.t === 'status') {
                 reply({state, host: topHost()});
             }
+            if (m?.t === 'verdict') {
+                settled.then(() => reply({state}));
+                return true;
+            }
+            return false;
+        });
+    } else {
+        api.runtime.onMessage.addListener((m: any) => {
+            if (m?.t === 'top' && m.inverted !== topInverted) {
+                topInverted = m.inverted;
+                state === 'waiting' || decide();
+            }
             return false;
         });
     }
-    await load();
-    systemDark.addEventListener('change', () => run());
+    // Settings may change while they are being read, and what was read is then out of date.
+    let latest: Settings | null = null;
+    let loaded = false;
     api.storage.onChanged.addListener((changes: any, area: string) => {
         if (area !== 'local' || !changes.settings) {
             return;
         }
-        settings = withDefaults(changes.settings.newValue);
+        latest = withDefaults(changes.settings.newValue);
+        if (!loaded) {
+            return;
+        }
+        settings = latest;
         if (state === 'darkened' && wanted()) {
             paint();
         }
         run();
     });
+    await load();
+    loaded = true;
+    settings = latest ?? settings;
+    systemDark.addEventListener('change', () => run());
     await run();
 }
 
 main().catch(() => {
-    // Never leave a page covered.
+    // Never leave a page covered, or its frames waiting for an answer.
     root.dataset.gloam = 'off';
+    settle();
 });
