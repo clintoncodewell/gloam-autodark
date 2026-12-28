@@ -1,4 +1,4 @@
-import {CSP_SHEET_MEDIA, adoptForGood, isCSPSheet} from '../../engine/inject/dynamic-theme/csp';
+import {CSP_SHEET_MEDIA, adopt, isCSPSheet} from '../../engine/inject/dynamic-theme/csp';
 import {getColorOrigin} from '../../engine/inject/dynamic-theme/modify-colors';
 import {getSRGBLightness, parseColorWithCache} from '../../engine/utils/color';
 import type {RGBA} from '../../engine/utils/color';
@@ -32,7 +32,7 @@ function holdStill() {
         still = new CSSStyleSheet({media: CSP_SHEET_MEDIA});
         still.replaceSync(`${STILL},${STILL}>body,${WHOLE} *,${WHOLE} *::before,${WHOLE} *::after{transition-duration:0s!important;transition-delay:0s!important}`);
     }
-    adoptForGood(still);
+    adopt([still]);
 }
 
 /** Runs a read with our cover and engine switched off, so it sees the page as its author painted it. */
@@ -41,13 +41,14 @@ export function asAuthored<T>(root: HTMLElement, read: () => T): T {
     holdStill();
     root.dataset.gloam = 'measuring';
     // Found by element, because the engine's page-world script hides these from document.styleSheets.
-    const ours: CSSStyleSheet[] = [...document.querySelectorAll<HTMLStyleElement>('style.darkreader')].flatMap((el) => el.sheet ?? []);
+    const ours = new Set<CSSStyleSheet>([...document.querySelectorAll<HTMLStyleElement>('style.darkreader')].flatMap((el) => el.sheet ?? []));
     for (const sheet of document.adoptedStyleSheets ?? []) {
-        if (!isCSPSheet(sheet) && (sheet.cssRules[0] as CSSStyleRule)?.selectorText?.startsWith('#__darkreader')) {
-            ours.push(sheet);
+        // Ours carry a mark, or are the engine's copies of the page's adopted sheets.
+        if (isCSPSheet(sheet) ? sheet !== still : (sheet.cssRules[0] as CSSStyleRule)?.selectorText?.startsWith('#__darkreader')) {
+            ours.add(sheet);
         }
     }
-    const active = ours.filter((s) => !s.disabled);
+    const active = [...ours].filter((s) => !s.disabled);
     // Before the engine starts only our cover is switched off, and that touches two elements, not the whole page.
     root.setAttribute('data-gloam-still', before === undefined && !active.length ? '' : 'all');
     active.forEach((s) => (s.disabled = true));

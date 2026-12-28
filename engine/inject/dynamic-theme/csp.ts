@@ -12,7 +12,7 @@ export const isCSPSheet = (sheet: CSSStyleSheet): boolean => sheet?.media?.media
 export const ADOPTED_EDIT_EVENT = '__gloam__adoptedEdit';
 
 const backing = new WeakMap<Element, CSSStyleSheet>();
-/** Sheets of ours with no style element, kept on the document for good. */
+/** Sheets of ours with no style element, adopted by the document. Their rules must not depend on order. */
 const standing = new Set<CSSStyleSheet>();
 const watched = new WeakSet<Root>();
 /** Each blocked attempt sends the site's policy report, with the page address in it, so there is only ever one. */
@@ -26,18 +26,13 @@ const makeInert = (style: AnyStyle) => style.getAttribute('type') === 'text/plai
 const texts = new WeakMap<Element, string>();
 const textDescriptor = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!;
 
-/** Our style elements with this class may sit anywhere among our sheets: their rules do not depend on order. */
-const UNORDERED = 'gloam-guard';
-
 function place(root: Root) {
     const ordered: CSSStyleSheet[] = [];
-    const unordered = new Set<CSSStyleSheet>(root === document ? standing : []);
     root.querySelectorAll('style.darkreader').forEach((el) => {
         const sheet = backing.get(el);
-        if (sheet) {
-            el.classList.contains(UNORDERED) ? unordered.add(sheet) : ordered.push(sheet);
-        }
+        sheet && ordered.push(sheet);
     });
+    const unordered = root === document ? standing : new Set<CSSStyleSheet>();
     const now = root.adoptedStyleSheets;
     // Ours come before the page's adopted sheets, as document sheets would.
     const fixed = [...ordered, ...[...now].filter((s) => !isCSPSheet(s))];
@@ -72,10 +67,17 @@ function place(root: Root) {
     }
 }
 
-/** Adopts a sheet of ours that has no style element, for as long as the document lives. Give it `CSP_SHEET_MEDIA`. */
-export function adoptForGood(sheet: CSSStyleSheet): void {
-    if (!standing.has(sheet)) {
-        standing.add(sheet);
+/**
+ * Has the document adopt sheets of ours that have no style element, and drop others. Give each `CSP_SHEET_MEDIA`.
+ * Adding one after the page is painted costs little: Safari then restyles only what the new rules match.
+ * A new style element is that cheap only when no sheet comes after it. Dropping a sheet always costs a full pass.
+ */
+export function adopt(add: CSSStyleSheet[], drop: CSSStyleSheet[] = []): void {
+    const before = standing.size;
+    drop.forEach((sheet) => standing.delete(sheet));
+    const dropped = before - standing.size;
+    add.forEach((sheet) => standing.add(sheet));
+    if (dropped || standing.size > before) {
         place(document);
     }
 }

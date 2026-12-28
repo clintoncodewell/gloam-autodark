@@ -1,4 +1,4 @@
-import {activate, cspSafe} from '../../engine/inject/dynamic-theme/csp';
+import {CSP_SHEET_MEDIA, activate, adopt, cspSafe} from '../../engine/inject/dynamic-theme/csp';
 // After the engine has run, finds text and icons in view that are still too faint to read, and lifts them.
 import {parseColorWithCache} from '../../engine/utils/color';
 import {authored} from './native';
@@ -186,9 +186,9 @@ const BASE_RULES = [
 ];
 const inks = new Set<string>();
 let newInks: string[] = [];
-/** One style element for each batch of colour rules, after the first with the fixed ones. */
-let inkStyles: HTMLStyleElement[] = [];
-const MAX_INK_STYLES = 32;
+/** One sheet for each batch of colour rules. */
+let inkSheets: CSSStyleSheet[] = [];
+const MAX_INK_SHEETS = 32;
 
 const ATTRIBUTES = {color: 'data-gloam-ink', fill: 'data-gloam-fill'};
 
@@ -201,30 +201,32 @@ function guardStyle(text: string): HTMLStyleElement {
     return el;
 }
 
-/** Single-page apps sometimes rebuild <head> and drop our style elements. Put back, each still has its own rules. */
+/** Single-page apps sometimes rebuild <head> and drop our style element. */
 function keepStyle() {
-    for (const el of style ? [style, ...inkStyles] : []) {
-        if (!el.isConnected) {
-            (document.head ?? document.documentElement).append(el);
-            activate(el);
-        }
+    if (style && !style.isConnected) {
+        (document.head ?? document.documentElement).append(style);
+        activate(style);
     }
 }
 
+function inkSheet(rules: string[]): CSSStyleSheet {
+    const sheet = new CSSStyleSheet({media: CSP_SHEET_MEDIA});
+    sheet.replaceSync(rules.join('\n'));
+    return sheet;
+}
+
 /**
- * New colour rules go in a style element of their own. Safari then restyles only the marked elements;
- * a rule added to a sheet already in use makes it restyle the whole page.
+ * New colour rules go in a sheet of their own, last in the page. Safari then restyles only the marked elements.
+ * A rule added to a sheet already in use, or a sheet put in before another, makes it work out every rule of the page again.
  */
 function flushInks() {
     if (!style || !newInks.length) {
         return;
     }
-    if (inkStyles.length >= MAX_INK_STYLES) {
-        inkStyles.forEach((el) => el.remove());
-        inkStyles = [guardStyle([...inks].join('\n'))];
-    } else {
-        inkStyles.push(guardStyle(newInks.join('\n')));
-    }
+    const old = inkSheets.length >= MAX_INK_SHEETS ? inkSheets : [];
+    const sheet = inkSheet(old.length ? [...inks] : newInks);
+    inkSheets = old.length ? [sheet] : [...inkSheets, sheet];
+    adopt([sheet], old);
     newInks = [];
 }
 
@@ -486,8 +488,8 @@ export function stopGuard() {
     removeEventListener('load', onLoaded, true);
     removeEventListener('scroll', onScroll, {capture: true});
     style?.remove();
-    inkStyles.forEach((el) => el.remove());
-    inkStyles = [];
+    adopt([], inkSheets);
+    inkSheets = [];
     newInks = [];
     style = null;
     seen = new WeakSet();
