@@ -4,7 +4,7 @@ import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../engine/injec
 import {learnPolicy} from '../../engine/inject/dynamic-theme/csp';
 import {isURLInList} from '../../engine/utils/url';
 import {startGuard, stopGuard} from './guard';
-import {pageIsDark} from './native';
+import {asJudged, looksTheSame, pageIsDark, rememberLook} from './native';
 import {api, bucketsFor, siteKey, withDefaults} from './shared';
 import type {Settings} from './shared';
 
@@ -104,7 +104,8 @@ function whenStylesReady(): Promise<void> {
     });
 }
 
-function hasNativeDark(themeOnly: boolean): boolean {
+/** With `glance`, a page that looks as it did when it was judged light is taken at its word and not measured again. */
+function hasNativeDark(themeOnly: boolean, glance: boolean): boolean {
     if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme) {
         return false;
     }
@@ -118,7 +119,20 @@ function hasNativeDark(themeOnly: boolean): boolean {
             return true;
         }
     }
-    return listedDark || pageIsDark(root, themeOnly);
+    if (listedDark) {
+        return true;
+    }
+    if (glance && looksTheSame(root, themeOnly)) {
+        // A colour that fades in, or a stylesheet still on its way, does not show yet. Looking again is free.
+        lookAtWhole ||= !themeOnly;
+        lookAgain ||= window.setTimeout(() => {
+            decide(!lookAtWhole, false);
+            lookAgain = 0;
+            lookAtWhole = false;
+        }, 1500);
+        return false;
+    }
+    return pageIsDark(root, themeOnly);
 }
 
 function themeNow(): Theme {
@@ -126,6 +140,8 @@ function themeNow(): Theme {
 }
 
 let decision = 0;
+let lookAgain = 0;
+let lookAtWhole = false;
 
 async function darken() {
     const mine = ++decision;
@@ -133,8 +149,11 @@ async function darken() {
     if (mine !== decision) {
         return;
     }
+    // The site may have switched by itself while we waited. Then the verdict is out of date, and the next check measures.
+    const isCurrent = asJudged();
     createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
     set('darkened');
+    isCurrent && rememberLook(root);
     startGuard();
 }
 
@@ -147,12 +166,16 @@ function lighten(next: State) {
     set(next);
 }
 
-function decide(themeOnly = false) {
+/** `sure` measures the page again even when it looks the same as when it was judged light. */
+function decide(themeOnly = false, sure = true) {
+    const isDarkened = state === 'darkened';
     if (!wanted()) {
         lighten('off');
-    } else if (hasNativeDark(themeOnly && state === 'darkened')) {
+    } else if (hasNativeDark(themeOnly && isDarkened, isDarkened && !sure)) {
         lighten('native');
-    } else if (state !== 'darkened') {
+    } else if (isDarkened) {
+        rememberLook(root);
+    } else {
         darken().catch(() => set('off'));
     }
 }
@@ -161,11 +184,20 @@ let recheckTimer = 0;
 let quietTimer = 0;
 let lastQuiet = -Infinity;
 let lastChange = 0;
-function recheckSoon(delay = 200, themeOnly = false) {
+let mustMeasure = false;
+let wholePage = false;
+function recheckSoon(delay: number, themeOnly: boolean, sure: boolean) {
+    // A check that must measure is not lost when a lighter one takes its place in the queue.
+    mustMeasure ||= sure;
+    wholePage ||= !themeOnly;
     clearTimeout(recheckTimer);
     clearTimeout(quietTimer);
     quietTimer = 0;
-    recheckTimer = window.setTimeout(() => decide(themeOnly), delay);
+    recheckTimer = window.setTimeout(() => {
+        const [whole, measure] = [wholePage, mustMeasure];
+        wholePage = mustMeasure = false;
+        decide(!whole, measure);
+    }, delay);
 }
 
 /** Measuring restyles the whole page twice, so a class that does not sound like a theme waits its turn. */
@@ -195,7 +227,7 @@ function recheckQuietly() {
         }
         quietTimer = 0;
         lastQuiet = performance.now();
-        decide(true);
+        decide(true, false);
     };
     const due = Math.max(lastChange + least, lastQuiet + QUIET_GAP_MS);
     quietTimer = window.setTimeout(check, due - lastChange);
@@ -210,7 +242,7 @@ function watch() {
     const observer = new MutationObserver((records) => {
         // Just after a click or key press it may be the site's own theme button, whatever its class is called.
         if (navigator.userActivation?.isActive || soundsLikeTheme(records)) {
-            recheckSoon(200, true);
+            recheckSoon(200, true, true);
         } else {
             recheckQuietly();
         }
@@ -220,9 +252,9 @@ function watch() {
         observer.observe(document.body, {attributes: true, attributeOldValue: true, attributeFilter: THEME_ATTRIBUTES});
     }
     if (document.readyState === 'complete') {
-        recheckSoon(800);
+        recheckSoon(800, false, false);
     } else {
-        addEventListener('load', () => recheckSoon(800), {once: true});
+        addEventListener('load', () => recheckSoon(800, false, false), {once: true});
     }
 }
 

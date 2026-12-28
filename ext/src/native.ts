@@ -56,21 +56,90 @@ export function pageIsDark(root: HTMLElement, themeOnly = false): boolean {
     return document.body ? asAuthored(root, () => measure(root, themeOnly)) : false;
 }
 
+/** Every cell of a 5 by 5 grid over the window, as the element found there. Pictures and gaps are left out. */
+function grid(): Element[] {
+    const found: Element[] = [];
+    for (let y = 1; y <= 5; y++) {
+        for (let x = 1; x <= 5; x++) {
+            const el = document.elementFromPoint((innerWidth * x) / 6, (innerHeight * y) / 6);
+            if (el && !/^(IMG|VIDEO|CANVAS|IFRAME|PICTURE)$/.test(el.tagName)) {
+                found.push(el);
+            }
+        }
+    }
+    return found;
+}
+
+let lightLook = '';
+let lightBase = false;
+let judgedBody = '';
+
+/** The page's base and text colours as they are on screen now, with the engine's changes included. */
+function look(root: HTMLElement): string {
+    return [root, document.body].map((el) => {
+        const s = getComputedStyle(el);
+        return `${s.backgroundColor}/${s.color}/${s.filter}`;
+    }).join();
+}
+
+const bodyColours = (s: CSSStyleDeclaration) => `${s.backgroundColor}/${s.color}`;
+
+/** Whether the page, not yet darkened, still has the colours it was last measured with. If not, the noted look is dropped. */
+export function asJudged(): boolean {
+    lightLook = '';
+    return Boolean(document.body) && bodyColours(getComputedStyle(document.body)) === judgedBody;
+}
+
+/** Notes how a page that was judged light looks once darkened. */
+export function rememberLook(root: HTMLElement) {
+    lightLook = document.body ? look(root) : '';
+}
+
+/**
+ * True when a page judged light still shows the same colours, so measuring it again would give the same answer.
+ * Measuring switches our colours off and on, which makes Safari redraw the whole page; reading them is free.
+ */
+export function looksTheSame(root: HTMLElement, themeOnly: boolean): boolean {
+    if (!lightLook || !lightBase || !document.body || look(root) !== lightLook) {
+        return false;
+    }
+    if (themeOnly) {
+        return true;
+    }
+    const base = [document.body, root].map((el) => getComputedStyle(el).backgroundColor).find((c) => lightness(c).a > 0.9);
+    const cells = grid();
+    const onBase = cells.filter((el: Element | null) => {
+        for (; el && el !== document.body && el !== root; el = el.parentElement) {
+            const c = getComputedStyle(el).backgroundColor;
+            if (lightness(c).a > 0.9) {
+                return c === base;
+            }
+        }
+        return true;
+    });
+    // A page is dark when dark cells outnumber light ones two to one, so a third on the light base rules that out.
+    return onBase.length * 3 >= cells.length;
+}
+
 function measure(root: HTMLElement, themeOnly: boolean): boolean {
     const rootStyle = getComputedStyle(root);
     if (rootStyle.filter.includes('invert(1)')) {
         return true;
     }
     const bodyStyle = getComputedStyle(document.body);
+    judgedBody = bodyColours(bodyStyle);
     const layers = [lightness(rootStyle.backgroundColor), lightness(bodyStyle.backgroundColor)];
     let base: number;
-    if (layers.every((c) => c.a < 0.1)) {
+    const painted = layers.some((c) => c.a >= 0.1);
+    if (!painted) {
         // Nothing painted: the browser's own canvas shows, and text colour tells which one it is.
         base = lightness(bodyStyle.color).l > 0.5 ? 0 : 1;
     } else {
         base = layers.reduce((under, c) => under * (1 - c.a) + c.l * c.a, 1);
     }
 
+    // On an unpainted page the browser picks the colours, and a switch to its dark ones looks the same once darkened.
+    lightBase = painted && base >= 0.4;
     if (themeOnly && base >= 0.4 && lightness(bodyStyle.color).l <= 0.5) {
         return false;
     }
@@ -78,26 +147,20 @@ function measure(root: HTMLElement, themeOnly: boolean): boolean {
     // Vote over a grid, since many apps paint a full-size container rather than the body.
     let dark = 0;
     let light = 0;
-    for (let y = 1; y <= 5; y++) {
-        for (let x = 1; x <= 5; x++) {
-            let el = document.elementFromPoint((innerWidth * x) / 6, (innerHeight * y) / 6);
-            if (!el || /^(IMG|VIDEO|CANVAS|IFRAME|PICTURE)$/.test(el.tagName)) {
-                continue;
+    for (let el of grid() as Array<Element | null>) {
+        let l = base;
+        for (; el && el !== document.body && el !== root; el = el.parentElement) {
+            const c = lightness(getComputedStyle(el).backgroundColor);
+            // A see-through layer is a dialog's backdrop, not the page.
+            if (c.a > 0.9) {
+                l = c.l;
+                break;
             }
-            let l = base;
-            for (; el && el !== document.body && el !== root; el = el.parentElement) {
-                const c = lightness(getComputedStyle(el).backgroundColor);
-                // A see-through layer is a dialog's backdrop, not the page.
-                if (c.a > 0.9) {
-                    l = c.l;
-                    break;
-                }
-            }
-            if (l < 0.4) {
-                dark++;
-            } else {
-                light++;
-            }
+        }
+        if (l < 0.4) {
+            dark++;
+        } else {
+            light++;
         }
     }
     return dark + light === 0 ? base < 0.4 : dark > light * 2;
