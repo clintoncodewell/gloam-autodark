@@ -1,7 +1,7 @@
 import {activate, cspSafe} from '../../engine/inject/dynamic-theme/csp';
 // After the engine has run, finds text and icons in view that are still too faint to read, and lifts them.
 import {parseColorWithCache} from '../../engine/utils/color';
-import {asAuthored} from './native';
+import {authored} from './native';
 import {forgetPixels, pixelsOf, pixelsOfCanvas, under} from './pixels';
 
 type RGB = [number, number, number];
@@ -42,16 +42,25 @@ export function ratio(a: RGB, b: RGB): number {
     return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** The solid colour behind an element, or null when a picture or gradient is there and no answer is safe. */
-function backdrop(el: Element | null, base = PAGE): RGB | null {
+/** A colour on screen, as the page's author wrote it. */
+function own(css: string, type: 'background' | 'text'): {c: RGB; a: number} | null {
+    const v = authored(css, type);
+    return v ? {c: [v.r, v.g, v.b], a: v.a ?? 1} : null;
+}
+
+/**
+ * The solid colour behind an element, or null when a picture or gradient is there and no answer is safe.
+ * With `asWritten`, the colour the page's author put there, on a white page.
+ */
+function backdrop(el: Element | null, asWritten = false): RGB | null {
     const above: Array<{c: RGB; a: number}> = [];
-    let solid = base;
+    let solid = asWritten ? WHITE : PAGE;
     for (; el; el = el.parentElement ?? ((el.getRootNode() as ShadowRoot).host ?? null)) {
         const s = getComputedStyle(el);
         if (s.backgroundImage !== 'none') {
             return null;
         }
-        const bg = read(s.backgroundColor);
+        const bg = asWritten ? own(s.backgroundColor, 'background') : read(s.backgroundColor);
         if (bg && bg.a >= 0.99) {
             solid = bg.c;
             break;
@@ -93,7 +102,10 @@ function lifted(text: RGB, bg: RGB): RGB {
     return goal;
 }
 
-/** Settles everything the sweep was unsure about. Seeing the page as authored restyles all of it, so it is done once for all three. */
+/**
+ * Settles everything the sweep was unsure about. Each needs a colour as the page's author wrote it, which is read back
+ * from the colour on screen. Switching our sheets off to look would restyle and repaint the whole page every time.
+ */
 function settle() {
     const texts = faint.filter(({el}) => el.isConnected);
     const discs = badges;
@@ -104,29 +116,34 @@ function settle() {
     if (!style || !(texts.length || discs.length || overs.length)) {
         return;
     }
-    const own = asAuthored(document.documentElement, () => ({
-        readable: texts.map(({el}) => {
-            const text = read(getComputedStyle(el).color);
-            const bg = backdrop(el, WHITE);
-            return Boolean(text && bg && ratio(text.c, bg) >= READABLE);
-        }),
-        fills: discs.map((shapes) => shapes.map(({n}) => getComputedStyle(n).fill)),
-        colours: overs.map(({el}) => getComputedStyle(el).color),
-    }));
     // Text its author made easy to read must stay so. Text that was always pale is only lifted when very faint.
-    texts.forEach(({el, text, bg}, i) => {
-        if (own.readable[i] || ratio(text, bg) < MIN_TEXT) {
+    texts.forEach(({el, text, bg}) => {
+        const wasReadable = () => {
+            const written = own(getComputedStyle(el).color, 'text');
+            const behind = backdrop(el, true);
+            return Boolean(written && behind && ratio(written.c, behind) >= READABLE);
+        };
+        if (ratio(text, bg) < MIN_TEXT || wasReadable()) {
             ink(el, `rgb(${lifted(text, bg).join(', ')})`);
         }
     });
     // A symbol on a filled disc keeps the site's own two colours when ours made them alike.
-    discs.forEach((shapes, i) => {
-        const [disc, ...marks] = own.fills[i].map(read);
+    discs.forEach((shapes) => {
+        const fills = shapes.map(({n}) => written(getComputedStyle(n).fill, ['text', 'background']));
+        const [disc, ...marks] = fills.map(read);
         if (disc && marks.every((m) => m && ratio(m.c, disc.c) >= MIN_TEXT)) {
-            shapes.forEach(({n}, j) => paint(n, 'fill', own.fills[i][j]));
+            shapes.forEach(({n}, j) => paint(n, 'fill', fills[j]));
         }
     });
-    overs.length && checkOverPictures(overs, own.colours);
+    overs.length && checkOverPictures(overs, overs.map(({el}) => written(getComputedStyle(el).color, ['text'])));
+    flushInks();
+}
+
+/** A text or shape colour on screen, as the page's author wrote it. The engine colours small shapes as text and large ones as backgrounds. */
+function written(css: string, types: Array<'background' | 'text'>): string {
+    const shown = read(css);
+    const v = shown && types.map((type) => own(css, type)).find((o) => o && o.c.some((x, i) => x !== shown.c[i]));
+    return v ? (v.a < 1 ? `rgba(${v.c.join(', ')}, ${v.a})` : `rgb(${v.c.join(', ')})`) : css;
 }
 
 /** Text laid over a photo keeps the site's own colour when that reads better on the real pixels. */
@@ -159,6 +176,7 @@ async function checkOverPictures(batch: typeof overPictures, own: string[]) {
             ink(el, own[i]);
         }
     });
+    flushInks();
 }
 
 const BASE_RULES = [
@@ -167,26 +185,54 @@ const BASE_RULES = [
     'svg [data-gloam-glyph]{fill:#e8e6e3!important}',
 ];
 const inks = new Set<string>();
+let newInks: string[] = [];
+/** One style element for each batch of colour rules, after the first with the fixed ones. */
+let inkStyles: HTMLStyleElement[] = [];
+const MAX_INK_STYLES = 32;
 
 const ATTRIBUTES = {color: 'data-gloam-ink', fill: 'data-gloam-fill'};
 
-/** Single-page apps sometimes rebuild <head> and drop our style element, along with the rules added to it. */
+function guardStyle(text: string): HTMLStyleElement {
+    const el = cspSafe(document.createElement('style'));
+    el.className = 'darkreader gloam-guard';
+    el.textContent = text;
+    (document.head ?? document.documentElement).append(el);
+    activate(el);
+    return el;
+}
+
+/** Single-page apps sometimes rebuild <head> and drop our style elements. Put back, each still has its own rules. */
 function keepStyle() {
-    if (style && !style.isConnected) {
-        (document.head ?? document.documentElement).append(style);
-        activate(style);
-        // A reconnected style starts afresh, except where a page's policy has us use a sheet of our own.
-        if (style.sheet?.cssRules.length === BASE_RULES.length) {
-            inks.forEach((rule) => style!.sheet?.insertRule(rule));
+    for (const el of style ? [style, ...inkStyles] : []) {
+        if (!el.isConnected) {
+            (document.head ?? document.documentElement).append(el);
+            activate(el);
         }
     }
+}
+
+/**
+ * New colour rules go in a style element of their own. Safari then restyles only the marked elements;
+ * a rule added to a sheet already in use makes it restyle the whole page.
+ */
+function flushInks() {
+    if (!style || !newInks.length) {
+        return;
+    }
+    if (inkStyles.length >= MAX_INK_STYLES) {
+        inkStyles.forEach((el) => el.remove());
+        inkStyles = [guardStyle([...inks].join('\n'))];
+    } else {
+        inkStyles.push(guardStyle(newInks.join('\n')));
+    }
+    newInks = [];
 }
 
 function paint(el: Element, property: 'color' | 'fill', colour: string) {
     const rule = `[${ATTRIBUTES[property]}="${CSS.escape(colour)}"]{${property}:${colour}!important}`;
     if (!inks.has(rule)) {
         inks.add(rule);
-        style?.sheet?.insertRule(rule);
+        newInks.push(rule);
     }
     el.setAttribute(ATTRIBUTES[property], colour);
 }
@@ -422,11 +468,7 @@ export function startGuard() {
     if (style) {
         return;
     }
-    style = cspSafe(document.createElement('style'));
-    style.className = 'darkreader gloam-guard';
-    style.textContent = BASE_RULES.join('\n');
-    (document.head ?? document.documentElement).append(style);
-    activate(style);
+    style = guardStyle(BASE_RULES.join('\n'));
     observer = new MutationObserver((mutations) => {
         // A page that swaps in a new <head> takes this with it.
         keepStyle();
@@ -444,6 +486,9 @@ export function stopGuard() {
     removeEventListener('load', onLoaded, true);
     removeEventListener('scroll', onScroll, {capture: true});
     style?.remove();
+    inkStyles.forEach((el) => el.remove());
+    inkStyles = [];
+    newInks = [];
     style = null;
     seen = new WeakSet();
     retried = new WeakSet();

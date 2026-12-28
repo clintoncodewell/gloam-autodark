@@ -24,9 +24,41 @@ function getFgPole(theme: Theme) {
 }
 
 const colorModificationCache = new Map<HSLModifyFunction, Map<string, string>>();
+// Gloam: the colour each result was made from, so the shell can tell what the page's author painted
+// by reading what is on screen, without switching our sheets off (which restyles and repaints the whole page).
+const colorOrigins = new Map<HSLModifyFunction, Map<string, RGBA>>();
 
 export function clearColorModificationCache(): void {
     colorModificationCache.clear();
+    colorOrigins.clear();
+}
+
+/** Alpha in hundredths: computed styles round it. */
+const originKey = (r: number, g: number, b: number, a: number) => `${r},${g},${b},${Math.round(a * 100)}`;
+
+/**
+ * Gloam: two different colours can come out the same (black and white text both become the lightest text colour).
+ * The later one is moved by a step or two of blue, which nobody can see, so every result has one origin.
+ */
+function noteOrigin(modifyHSL: HSLModifyFunction, from: RGBA, to: {r: number; g: number; b: number}, a: number): void {
+    let origins = colorOrigins.get(modifyHSL);
+    if (!origins) {
+        origins = new Map();
+        colorOrigins.set(modifyHSL, origins);
+    }
+    const b = to.b;
+    for (const step of [0, 1, -1, 2, -2, 3, -3]) {
+        if (b + step < 0 || b + step > 255) {
+            continue;
+        }
+        const key = originKey(to.r, to.g, b + step, a);
+        const taken = origins.get(key);
+        if (!taken || (taken.r === from.r && taken.g === from.g && taken.b === from.b && (taken.a ?? 1) === a)) {
+            to.b = b + step;
+            origins.set(key, from);
+            return;
+        }
+    }
 }
 
 const rgbCacheKeys: Array<keyof RGBA> = ['r', 'g', 'b', 'a'];
@@ -76,10 +108,12 @@ function modifyColorWithCache(rgb: RGBA, theme: Theme, modifyHSL: HSLModifyFunct
     const {r, g, b, a} = hslToRGB(modified);
     const matrix = createFilterMatrix({...theme, mode: 0});
     const [rf, gf, bf] = applyColorMatrix([r, g, b], matrix);
+    const out = {r: rf, g: gf, b: bf};
+    noteOrigin(modifyHSL, rgb, out, a ?? 1);
 
     const color = (a === 1 ?
-        rgbToHexString({r: rf, g: gf, b: bf}) :
-        rgbToString({r: rf, g: gf, b: bf, a}));
+        rgbToHexString(out) :
+        rgbToString({...out, a}));
 
     fnCache.set(id, color);
     return color;
@@ -309,6 +343,15 @@ export function modifyBorderColor(rgb: RGBA, theme: Theme, shouldRegisterColorVa
         return _modifyBorderColor(rgb, theme);
     }
     return modifyAndRegisterColor('border', rgb, theme, _modifyBorderColor);
+}
+
+/**
+ * Gloam: the colour a page's author wrote, given the one our rules show for it. Null when the colour is not one of ours,
+ * which means the engine left it alone.
+ */
+export function getColorOrigin(type: 'background' | 'text', shown: RGBA): RGBA | null {
+    const origins = colorOrigins.get(type === 'text' ? modifyFgHSL : modifyBgHSL);
+    return origins?.get(originKey(shown.r, shown.g, shown.b, shown.a ?? 1)) ?? null;
 }
 
 export function modifyShadowColor(rgb: RGBA, theme: Theme): string {

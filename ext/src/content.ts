@@ -151,7 +151,7 @@ async function darken() {
     const isCurrent = asJudged();
     createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
     set('darkened');
-    isCurrent && rememberLook(root);
+    isCurrent && rememberLook();
     startGuard();
 }
 
@@ -172,7 +172,7 @@ function decide(themeOnly = false, sure = true) {
     } else if (hasNativeDark(themeOnly && isDarkened, isDarkened && !sure)) {
         lighten('native');
     } else if (isDarkened) {
-        rememberLook(root);
+        rememberLook();
     } else {
         darken().catch(() => set('off'));
     }

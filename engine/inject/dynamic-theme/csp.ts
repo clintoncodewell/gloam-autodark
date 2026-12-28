@@ -12,26 +12,42 @@ export const isCSPSheet = (sheet: CSSStyleSheet): boolean => sheet?.media?.media
 export const ADOPTED_EDIT_EVENT = '__gloam__adoptedEdit';
 
 const backing = new WeakMap<Element, CSSStyleSheet>();
+/** Sheets of ours with no style element, kept on the document for good. */
+const standing = new Set<CSSStyleSheet>();
 const watched = new WeakSet<Root>();
 /** Each blocked attempt sends the site's policy report, with the page address in it, so there is only ever one. */
 let inlineBlocked = false;
-/** Even an empty style element counts as an attempt when inserted or moved, unless its type is not CSS. */
-const makeInert = (style: AnyStyle) => style.setAttribute('type', 'text/plain');
+/**
+ * Even an empty style element counts as an attempt when inserted or moved, unless its type is not CSS.
+ * Set once: Safari works out every style rule of the page again when the type of a style element in the page is set, even to the same value.
+ */
+const makeInert = (style: AnyStyle) => style.getAttribute('type') === 'text/plain' || style.setAttribute('type', 'text/plain');
 /** What a backed style element would contain. */
 const texts = new WeakMap<Element, string>();
 const textDescriptor = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!;
 
+/** Our style elements with this class may sit anywhere among our sheets: their rules do not depend on order. */
+const UNORDERED = 'gloam-guard';
+
 function place(root: Root) {
-    const ours: CSSStyleSheet[] = [];
+    const ordered: CSSStyleSheet[] = [];
+    const unordered = new Set<CSSStyleSheet>(root === document ? standing : []);
     root.querySelectorAll('style.darkreader').forEach((el) => {
         const sheet = backing.get(el);
-        sheet && ours.push(sheet);
+        if (sheet) {
+            el.classList.contains(UNORDERED) ? unordered.add(sheet) : ordered.push(sheet);
+        }
     });
-    // Before the page's adopted sheets, as document sheets would be.
-    const next = [...ours, ...[...root.adoptedStyleSheets].filter((s) => !isCSPSheet(s))];
     const now = root.adoptedStyleSheets;
-    if (next.length !== now.length || next.some((s, i) => s !== now[i])) {
-        root.adoptedStyleSheets = next;
+    // Ours come before the page's adopted sheets, as document sheets would.
+    const fixed = [...ordered, ...[...now].filter((s) => !isCSPSheet(s))];
+    const held = [...now].filter((s) => !unordered.has(s));
+    if (held.length <= fixed.length && held.every((s, i) => s === fixed[i])) {
+        // Safari works out every style rule of the page again when the list is replaced, and not when it only grows.
+        const missing = [...fixed.slice(held.length), ...[...unordered].filter((s) => !now.includes(s))];
+        missing.length && now.push(...missing);
+    } else {
+        root.adoptedStyleSheets = [...ordered, ...unordered, ...fixed.slice(ordered.length)];
     }
     if (!watched.has(root)) {
         watched.add(root);
@@ -53,6 +69,14 @@ function place(root: Root) {
                 place(root);
             }
         }).observe(root, {childList: true, subtree: true});
+    }
+}
+
+/** Adopts a sheet of ours that has no style element, for as long as the document lives. Give it `CSP_SHEET_MEDIA`. */
+export function adoptForGood(sheet: CSSStyleSheet): void {
+    if (!standing.has(sheet)) {
+        standing.add(sheet);
+        place(document);
     }
 }
 
