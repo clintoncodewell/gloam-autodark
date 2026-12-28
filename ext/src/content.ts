@@ -1,9 +1,10 @@
 import {DEFAULT_THEME} from '../../engine/defaults';
-import type {DetectorHint, DynamicThemeFix, Theme} from '../../engine/definitions';
+import type {DetectorHint, DynamicThemeFix, InversionFix, Theme} from '../../engine/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../engine/inject/dynamic-theme';
 import {learnPolicy} from '../../engine/inject/dynamic-theme/csp';
 import {isURLInList} from '../../engine/utils/url';
 import {startGuard, stopGuard} from './guard';
+import {invert, stopInverting} from './invert';
 import {asJudged, looksTheSame, pageIsDark, rememberLook} from './native';
 import {api, bucketsFor, siteKey, withDefaults} from './shared';
 import type {Settings} from './shared';
@@ -22,13 +23,20 @@ let settings: Settings;
 let fixes: DynamicThemeFix[] = [];
 let hint: DetectorHint | null = null;
 let listedDark = false;
+/** Set on a page that is darkened by inverting it, and in every frame of one. */
+let inversion: InversionFix[] | null = null;
 let state: State = 'waiting';
 let watching = false;
 
-function topHost(): string {
+/** The address of the page in the tab. A frame only knows that page's origin. */
+function topAddress(): string {
     const chain = (location as any).ancestorOrigins as DOMStringList | undefined;
+    return isFrame && chain?.length ? `${chain[chain.length - 1]}/` : location.href;
+}
+
+function topHost(): string {
     try {
-        return siteKey(new URL(isFrame && chain?.length ? chain[chain.length - 1] : location.href).hostname);
+        return siteKey(new URL(topAddress()).hostname);
     } catch {
         return siteKey(location.hostname);
     }
@@ -42,6 +50,13 @@ async function load() {
     fixes = entries.flatMap((e: any) => e.fixes ?? []);
     hint = entries.flatMap((e: any) => e.hints ?? []).find((h: DetectorHint) => isURLInList(location.href, h.url as string[])) ?? null;
     listedDark = entries.some((e: any) => e.dark && isURLInList(location.href, e.dark));
+    const inverts: Array<{site: string; fixes: InversionFix[]}> = entries.flatMap((e: any) => e.inverts ?? []);
+    let site: string | undefined = isFrame ? undefined : inverts.find((i) => isURLInList(location.href, [i.site]))?.site;
+    if (isFrame && inverts.some((i) => isURLInList(topAddress(), [i.site.split('/')[0]]))) {
+        // Only frames of a host with inverted pages ask, and only the background knows which page they sit in.
+        site = (await api.runtime.sendMessage({t: 'inverted'}).catch(() => null))?.site;
+    }
+    inversion = inverts.find((i) => i.site === site)?.fixes.filter((f) => f.url[0] === '*' || isURLInList(location.href, f.url)) ?? null;
 }
 
 function wanted(): boolean {
@@ -106,7 +121,8 @@ function whenStylesReady(): Promise<void> {
 
 /** With `glance`, a page that looks as it did when it was judged light is taken at its word and not measured again. */
 function hasNativeDark(themeOnly: boolean, glance: boolean): boolean {
-    if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme) {
+    // The page above inverts a frame whatever its colours are.
+    if (settings.sites[topHost()] === 'force' || hint?.noDarkTheme || (inversion && isFrame)) {
         return false;
     }
     if (hint?.systemTheme && systemDark.matches) {
@@ -141,23 +157,36 @@ function themeNow(): Theme {
 let decision = 0;
 let lookAgain = 0;
 
+/** Inverting needs no site policy, and leaves no colours for the guard to mend. */
+function paint() {
+    if (inversion) {
+        invert(themeNow(), inversion, !isFrame);
+    } else {
+        createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
+    }
+}
+
 async function darken() {
     const mine = ++decision;
-    await learnPolicy();
+    if (!inversion) {
+        await learnPolicy();
+    }
     if (mine !== decision) {
         return;
     }
     // The site may have switched by itself while we waited. Then the verdict is out of date, and the next check measures.
     const isCurrent = asJudged();
-    createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
+    paint();
     set('darkened');
     isCurrent && rememberLook();
-    startGuard();
+    inversion || startGuard();
 }
 
 function lighten(next: State) {
     decision++;
-    if (state === 'darkened') {
+    if (state === 'darkened' && inversion) {
+        stopInverting();
+    } else if (state === 'darkened') {
         stopGuard();
         removeDynamicTheme();
     }
@@ -303,7 +332,7 @@ async function main() {
         }
         settings = withDefaults(changes.settings.newValue);
         if (state === 'darkened' && wanted()) {
-            createOrUpdateDynamicTheme(themeNow(), fixes, isFrame);
+            paint();
         }
         run();
     });

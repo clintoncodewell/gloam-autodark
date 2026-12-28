@@ -12,6 +12,14 @@ export interface Settings {
 }
 export const DEFAULTS: Settings = {mode: 'on', brightness: 100, contrast: 100, sepia: 0, sites: {}};
 
+/**
+ * Canvas editors are darkened by inverting the page, as Dark Reader does for all of docs.google.com: recolouring one reads
+ * megabytes of rules for a page that is drawn, not styled. Only editors whose two looks were compared are listed. Slides is
+ * not: inverting it turns the photos in a slide into negatives. Dark Reader also inverts *.officeapps.live.com,
+ * *.sharepoint.com and onedrive.live.com, which nobody has compared yet. Each pattern starts with a plain host.
+ */
+export const INVERTED = ['docs.google.com/spreadsheets/*', 'docs.google.com/document/*'];
+
 export function withDefaults(raw: any): Settings {
     return {...DEFAULTS, ...(raw ?? {}), sites: {...(raw?.sites ?? {})}};
 }

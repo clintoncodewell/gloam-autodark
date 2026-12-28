@@ -1,5 +1,6 @@
 import {loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../engine/utils/network';
-import {api, siteKey, withDefaults} from './shared';
+import {isURLInList} from '../../engine/utils/url';
+import {api, INVERTED, siteKey, withDefaults} from './shared';
 import type {Settings} from './shared';
 
 declare const __DATA_VERSION__: string;
@@ -122,6 +123,11 @@ async function fetchForPage(m: any, sender: any) {
 }
 
 api.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => void) => {
+    if (m?.t === 'inverted') {
+        // A frame knows only the origin of the page it sits in. It is told which listed pattern that page matches, never its address.
+        reply({site: INVERTED.find((p) => isURLInList(sender.tab?.url ?? '', [p])) ?? null});
+        return false;
+    }
     if (m?.t !== 'fetch' || !sender.tab) {
         return false;
     }

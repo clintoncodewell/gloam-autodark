@@ -30,9 +30,10 @@ async function siteData() {
         stdin: {
             resolveDir: here, loader: 'ts',
             contents: `export {parseDynamicThemeFixes} from '../engine/generators/dynamic-theme';
+export {parseInversionFixes} from '../engine/generators/css-filter';
 export {parseSitesFixesConfig} from '../engine/generators/utils/parse';
 export {parseArray} from '../engine/utils/text';
-export {bucketOf} from './src/shared';`,
+export {bucketOf, INVERTED} from './src/shared';`,
         },
         bundle: true, write: false, format: 'esm', platform: 'node', define: flags, plugins: [plus],
     });
@@ -57,6 +58,15 @@ export {bucketOf} from './src/shared';`,
     });
     hints.forEach((h) => put(h.url, 'hints', h));
     m.parseArray(config('dark-sites.config')).forEach((p) => put([p], 'dark', p));
+    // In the shared bucket, with the fixes that could apply there: frames on other hosts need them too.
+    const inversions = m.parseInversionFixes(config('inversion-fixes.config')).map(withoutRemote);
+    if (inversions[0].url[0] !== '*') {
+        throw new Error('The generic inversion fix must come first');
+    }
+    for (const site of m.INVERTED) {
+        const near = (f) => f.url.some((u) => u === '*' || m.bucketOf(u) === m.bucketOf(site));
+        (data['s:*'].inverts ??= []).push({site, fixes: inversions.filter(near)});
+    }
     return JSON.stringify(data);
 }
 
