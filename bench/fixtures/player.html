@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Late video player</title>
+<style>body{margin:0;background:#fff;color:#111;font:16px sans-serif}#player{position:relative;height:78vh;background:#000;overflow:hidden}#player video{display:block;margin:auto;width:40%;height:100%}#controls{position:absolute;inset:0}#player.off{height:0}</style></head>
+<body><div id="player" class="off"><video></video><div id="controls"></div></div><h1>A light page with a large black player</h1>
+<p>The player arrives after the page has loaded, with a class that sounds like a theme. The page itself stays light, so it must stay darkened.</p>
+<script>
+addEventListener('load', () => {
+  setTimeout(() => { document.getElementById('player').className = ''; }, 300);
+  setTimeout(() => { document.body.className = 'color-ready'; }, 1700);
+});
+</script></body></html>

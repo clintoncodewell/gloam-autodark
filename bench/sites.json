@@ -30,5 +30,6 @@
   {"id": "fx-csp-head", "url": "fixture:csp-head.html", "tags": ["fixture"]},
   {"id": "fx-csp-watch", "url": "fixture:csp-watch.html", "tags": ["fixture"]},
   {"id": "fx-csp-swap", "url": "fixture:csp-swap.html", "tags": ["fixture"]},
-  {"id": "fx-csp-img", "url": "fixture:csp-img.html", "tags": ["fixture"]}
+  {"id": "fx-csp-img", "url": "fixture:csp-img.html", "tags": ["fixture"]},
+  {"id": "fx-player", "url": "fixture:player.html", "tags": ["fixture"]}
 ]

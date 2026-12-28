@@ -56,14 +56,36 @@ export function pageIsDark(root: HTMLElement, themeOnly = false): boolean {
     return document.body ? asAuthored(root, () => measure(root, themeOnly)) : false;
 }
 
-/** Every cell of a 5 by 5 grid over the window, as the element found there. Pictures and gaps are left out. */
-function grid(): Element[] {
-    const found: Element[] = [];
+/**
+ * Whether an area is a video's own box, with or without black bars. Players are black on light pages too,
+ * so they say as little as the video does. A box taller than the window is the page around it, not a player.
+ */
+function isPlayer(el: Element): boolean {
+    const {clientWidth: width, clientHeight: height} = el;
+    return width > 0 && height > 0 && height <= innerHeight && [...el.getElementsByTagName('video')].some((video) =>
+        video.clientWidth >= 0.8 * width || video.clientHeight >= 0.8 * height);
+}
+
+/** The colour painted at each cell of a 5 by 5 grid over the window, or null for the page's base. Pictures, players and gaps are left out. */
+function grid(root: HTMLElement): Array<string | null> {
+    const found: Array<string | null> = [];
     for (let y = 1; y <= 5; y++) {
         for (let x = 1; x <= 5; x++) {
-            const el = document.elementFromPoint((innerWidth * x) / 6, (innerHeight * y) / 6);
-            if (el && !/^(IMG|VIDEO|CANVAS|IFRAME|PICTURE)$/.test(el.tagName)) {
-                found.push(el);
+            let el = document.elementFromPoint((innerWidth * x) / 6, (innerHeight * y) / 6);
+            if (!el || /^(IMG|VIDEO|CANVAS|IFRAME|PICTURE)$/.test(el.tagName)) {
+                continue;
+            }
+            let colour: string | null = null;
+            for (; el && el !== document.body && el !== root; el = el.parentElement) {
+                const c = getComputedStyle(el).backgroundColor;
+                // A see-through layer is a dialog's backdrop, not the page.
+                if (lightness(c).a > 0.9) {
+                    colour = c;
+                    break;
+                }
+            }
+            if (colour === null || lightness(colour).l >= 0.4 || !isPlayer(el!)) {
+                found.push(colour);
             }
         }
     }
@@ -107,16 +129,8 @@ export function looksTheSame(root: HTMLElement, themeOnly: boolean): boolean {
         return true;
     }
     const base = [document.body, root].map((el) => getComputedStyle(el).backgroundColor).find((c) => lightness(c).a > 0.9);
-    const cells = grid();
-    const onBase = cells.filter((el: Element | null) => {
-        for (; el && el !== document.body && el !== root; el = el.parentElement) {
-            const c = getComputedStyle(el).backgroundColor;
-            if (lightness(c).a > 0.9) {
-                return c === base;
-            }
-        }
-        return true;
-    });
+    const cells = grid(root);
+    const onBase = cells.filter((colour) => colour === null || colour === base);
     // A page is dark when dark cells outnumber light ones two to one, so a third on the light base rules that out.
     return onBase.length * 3 >= cells.length;
 }
@@ -147,17 +161,8 @@ function measure(root: HTMLElement, themeOnly: boolean): boolean {
     // Vote over a grid, since many apps paint a full-size container rather than the body.
     let dark = 0;
     let light = 0;
-    for (let el of grid() as Array<Element | null>) {
-        let l = base;
-        for (; el && el !== document.body && el !== root; el = el.parentElement) {
-            const c = lightness(getComputedStyle(el).backgroundColor);
-            // A see-through layer is a dialog's backdrop, not the page.
-            if (c.a > 0.9) {
-                l = c.l;
-                break;
-            }
-        }
-        if (l < 0.4) {
+    for (const colour of grid(root)) {
+        if ((colour === null ? base : lightness(colour).l) < 0.4) {
             dark++;
         } else {
             light++;

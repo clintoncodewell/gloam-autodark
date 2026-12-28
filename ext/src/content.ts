@@ -124,11 +124,10 @@ function hasNativeDark(themeOnly: boolean, glance: boolean): boolean {
     }
     if (glance && looksTheSame(root, themeOnly)) {
         // A colour that fades in, or a stylesheet still on its way, does not show yet. Looking again is free.
-        lookAtWhole ||= !themeOnly;
+        // Only at the page's own colours: by now a large dark video player may be up on a light page.
         lookAgain ||= window.setTimeout(() => {
-            decide(!lookAtWhole, false);
+            decide(true, false);
             lookAgain = 0;
-            lookAtWhole = false;
         }, 1500);
         return false;
     }
@@ -141,7 +140,6 @@ function themeNow(): Theme {
 
 let decision = 0;
 let lookAgain = 0;
-let lookAtWhole = false;
 
 async function darken() {
     const mine = ++decision;
