@@ -38,8 +38,6 @@ function holdStill() {
 /** Runs a read with our cover and engine switched off, so it sees the page as its author painted it. */
 export function asAuthored<T>(root: HTMLElement, read: () => T): T {
     const before = root.dataset.gloam;
-    holdStill();
-    root.dataset.gloam = 'measuring';
     // Found by element, because the engine's page-world script hides these from document.styleSheets.
     const ours = new Set<CSSStyleSheet>([...document.querySelectorAll<HTMLStyleElement>('style.darkreader')].flatMap((el) => el.sheet ?? []));
     for (const sheet of document.adoptedStyleSheets ?? []) {
@@ -49,6 +47,13 @@ export function asAuthored<T>(root: HTMLElement, read: () => T): T {
         }
     }
     const active = [...ours].filter((s) => !s.disabled);
+    // A page we judged and left alone has nothing of ours on it. With no colour fading either, it already shows what its
+    // author painted, and the marks below would only make Safari restyle all of it. They stop transitions, nothing else.
+    if (before !== undefined && !active.length && !document.getAnimations().some((a) => a instanceof CSSTransition)) {
+        return read();
+    }
+    holdStill();
+    root.dataset.gloam = 'measuring';
     // Before the engine starts only our cover is switched off, and that touches two elements, not the whole page.
     root.setAttribute('data-gloam-still', before === undefined && !active.length ? '' : 'all');
     active.forEach((s) => (s.disabled = true));

@@ -318,12 +318,16 @@ async function main() {
         return;
     }
     (globalThis as any).__gloam = true;
-    api.runtime.onMessage.addListener((m: any, _: any, reply: (r: any) => void) => {
-        if (m?.t === 'status' && !isFrame) {
-            reply({state, host: topHost()});
-        }
-        return false;
-    });
+    // A frame nobody can see reads no settings and listens to nothing until it grows. Pages carry dozens of them.
+    await whenVisibleSize();
+    if (!isFrame) {
+        api.runtime.onMessage.addListener((m: any, _: any, reply: (r: any) => void) => {
+            if (m?.t === 'status') {
+                reply({state, host: topHost()});
+            }
+            return false;
+        });
+    }
     await load();
     systemDark.addEventListener('change', () => run());
     api.storage.onChanged.addListener((changes: any, area: string) => {
