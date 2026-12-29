@@ -10,8 +10,6 @@ for a in "$@"; do
 done
 
 # To compare with Dark Reader, put its built extension folders in bench/ext/dr124 and bench/ext/dr138.
-OLD="$BENCH/../DarkReaderSafari Extension/Resources/"
-if [ -d "$OLD" ]; then mkdir -p "$BENCH/ext/dr124"; rsync -a --delete "$OLD" "$BENCH/ext/dr124/"; fi
 # gloam is whatever `node ext/build.mjs` last wrote.
 mkdir -p "$BENCH/ext/gloam"
 rsync -a --delete "$BENCH/../ext/dist/" "$BENCH/ext/gloam/"
