@@ -1,16 +1,20 @@
 # Gloam
 
-Dark mode for Safari on the Mac. It darkens light pages and leaves already-dark sites alone. No accounts, no analytics, no subscription.
+Made by [@clintoncodewell](https://github.com/clintoncodewell).
+
+Automatic dark mode for Safari on the Mac. It darkens light pages and leaves already-dark sites alone. No accounts, no analytics, no subscription.
 
 Needs an Apple silicon Mac with macOS 15.4 or later.
+
+![Four sites with no extension, with Dark Reader and with Gloam](docs/img/side-by-side.jpg)
 
 ## Install
 
 There is no ready-made download yet, so you build it. You need Xcode and Node 20 or later.
 
-Clone or download this repository, open a terminal in its folder, and run:
-
 ```sh
+git clone https://github.com/clintoncodewell/gloam-autodark.git
+cd gloam-autodark
 scripts/install.sh --local
 ```
 
@@ -55,4 +59,4 @@ After a build, `bench/run.sh gloam` measures it in a separate test window, not i
 
 ## Licence
 
-MIT, see `LICENSE`. The engine is by the Dark Reader project, also MIT, see `LICENSES.txt`. Gloam is not made or endorsed by the Dark Reader project.
+MIT, see `LICENSE`. Gloam is made by [@clintoncodewell](https://github.com/clintoncodewell), with AI coding tools. The engine is by the Dark Reader project, also MIT, see `LICENSES.txt`. Gloam is not made or endorsed by the Dark Reader project.
