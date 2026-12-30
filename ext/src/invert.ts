@@ -9,7 +9,7 @@ let shown = '';
  * Dark Reader's filter mode (generators/css-filter.ts): the whole page is inverted, and pictures are turned back.
  * A frame is inverted by the page above it, so it only turns its own pictures back.
  */
-export function inversionCSS(theme: Theme, fixes: InversionFix[], isTop: boolean): string {
+export function inversionCSS(theme: Theme, fixes: InversionFix[], isTop: boolean, ground = 'background:#fff'): string {
     const rule = (key: 'invert' | 'noinvert' | 'removebg', body: string) => {
         const selectors = fixes.flatMap((f) => f[key] ?? []).map((s) => s.replace(/,$/, ''));
         return selectors.length ? `${selectors.join(',')}{${body}}` : '';
@@ -17,7 +17,7 @@ export function inversionCSS(theme: Theme, fixes: InversionFix[], isTop: boolean
     const tone = ([['brightness', 100], ['contrast', 100], ['sepia', 0]] as const)
         .filter(([name, plain]) => theme[name] !== plain).map(([name]) => ` ${name}(${theme[name]}%)`).join('');
     return [
-        isTop ? `html{filter:${BACK}${tone}!important;background:#fff!important}` : '',
+        isTop ? `html{filter:${BACK}${tone}!important${ground && `;${ground}!important`}}` : '',
         rule('invert', `filter:${BACK}!important`),
         rule('noinvert', 'filter:none!important'),
         rule('removebg', 'background:#fff!important'),
@@ -27,8 +27,8 @@ export function inversionCSS(theme: Theme, fixes: InversionFix[], isTop: boolean
 }
 
 /** One sheet of our own making: no site policy stops it, and adding it does not make Safari build the page's rules again. */
-export function invert(theme: Theme, fixes: InversionFix[], isTop: boolean) {
-    const css = inversionCSS(theme, fixes, isTop);
+export function invert(theme: Theme, fixes: InversionFix[], isTop: boolean, ground?: string) {
+    const css = inversionCSS(theme, fixes, isTop, ground);
     sheet ??= new CSSStyleSheet({media: CSP_SHEET_MEDIA});
     if (css !== shown) {
         shown = css;

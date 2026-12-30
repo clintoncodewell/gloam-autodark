@@ -1,5 +1,11 @@
 # Changes
 
+## 1.1.0
+
+- The Gloam button now has a switch for all of Safari. It replaces "Never", and keeps your With my Mac or Always choice.
+- Turn a dark site light: choose Light for that site. Gloam remembers it.
+- The Gloam button opens and responds even when the page is slow to answer.
+
 ## 1.0.0
 
 First release.

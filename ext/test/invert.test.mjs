@@ -49,3 +49,8 @@ test('inverted sites carry the generic inversion fix first', () => {
         assert.ok(listed[0].invert.includes('img'), site);
     }
 });
+
+test('a dark page is inverted over a dark ground, never the white one of a light page', () => {
+    assert.match(inversionCSS(theme, fixes, true, ''), /^html\{filter:invert\(100%\) hue-rotate\(180deg\)!important\}$/m);
+    assert.match(inversionCSS(theme, fixes, true, 'background-color:#181a1b'), /^html\{filter:[^;]+!important;background-color:#181a1b!important\}$/m);
+});

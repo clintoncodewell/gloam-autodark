@@ -8,12 +8,27 @@
 </head>
 <body>
 <main>
+  <section aria-label="All of Safari">
+    <label class="row" for="all-on">
+      <span class="host">All of Safari</span>
+      <input type="checkbox" switch id="all-on" aria-describedby="all-status">
+    </label>
+    <p id="all-status" role="status"></p>
+  </section>
+
   <section class="site" aria-label="This site">
     <label class="row" for="site-on">
       <span class="host" id="host">This page</span>
       <input type="checkbox" switch id="site-on" aria-describedby="status">
     </label>
     <p id="status" role="status"></p>
+    <fieldset id="tones" hidden>
+      <legend>On this site</legend>
+      <div class="segments">
+        <label><input type="radio" name="tone" value="dark"><span>Dark</span></label>
+        <label><input type="radio" name="tone" value="light"><span>Light</span></label>
+      </div>
+    </fieldset>
     <button type="button" id="force" hidden></button>
   </section>
 
@@ -22,7 +37,6 @@
     <div class="segments">
       <label><input type="radio" name="mode" value="auto"><span>With my Mac</span></label>
       <label><input type="radio" name="mode" value="on"><span>Always</span></label>
-      <label><input type="radio" name="mode" value="off"><span>Never</span></label>
     </div>
   </fieldset>
 

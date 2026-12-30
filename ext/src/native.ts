@@ -73,6 +73,22 @@ export function asAuthored<T>(root: HTMLElement, read: () => T): T {
     }
 }
 
+/**
+ * What a dark page needs under it before it is inverted to light. Its own dark background turns light with it, so it is left be.
+ * A page that paints none shows the browser's dark canvas, and one that is light beneath dark areas would turn black there.
+ */
+export function groundFor(root: HTMLElement): string {
+    return asAuthored(root, () => {
+        for (const el of [root, document.body]) {
+            const c = lightness(getComputedStyle(el).backgroundColor);
+            if (c.a >= 0.1) {
+                return c.l < 0.4 ? '' : 'background-color:#181a1b';
+            }
+        }
+        return 'background-color:#181a1b';
+    });
+}
+
 /** With `themeOnly`, a dark area is not enough: the page's own base or text colour must have changed too. */
 export function pageIsDark(root: HTMLElement, themeOnly = false): boolean {
     return document.body ? asAuthored(root, () => measure(root, themeOnly)) : false;

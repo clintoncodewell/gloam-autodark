@@ -1,16 +1,20 @@
 export const api = (globalThis as any).browser ?? (globalThis as any).chrome;
 (globalThis as any).browser ??= api;
 
-export type Mode = 'auto' | 'on' | 'off';
+export type Mode = 'auto' | 'on';
 export type SiteRule = 'off' | 'force';
 export interface Settings {
+    /** The switch for all of Safari. `mode` is kept while it is off. */
+    enabled: boolean;
     mode: Mode;
     brightness: number;
     contrast: number;
     sepia: number;
     sites: Record<string, SiteRule>;
+    /** Sites whose dark pages are turned light. Kept apart from `sites`, so switching a site off and on does not lose it. */
+    light: Record<string, true>;
 }
-export const DEFAULTS: Settings = {mode: 'on', brightness: 100, contrast: 100, sepia: 0, sites: {}};
+export const DEFAULTS: Settings = {enabled: true, mode: 'on', brightness: 100, contrast: 100, sepia: 0, sites: {}, light: {}};
 
 /**
  * Canvas editors are darkened by inverting the page, as Dark Reader does for all of docs.google.com: recolouring one reads
@@ -21,7 +25,13 @@ export const DEFAULTS: Settings = {mode: 'on', brightness: 100, contrast: 100, s
 export const INVERTED = ['docs.google.com/spreadsheets/*', 'docs.google.com/document/*'];
 
 export function withDefaults(raw: any): Settings {
-    return {...DEFAULTS, ...(raw ?? {}), sites: {...(raw?.sites ?? {})}};
+    const settings: Settings = {...DEFAULTS, ...(raw ?? {}), sites: {...(raw?.sites ?? {})}, light: {...(raw?.light ?? {})}};
+    // Up to 1.0 "Never" was a third mode.
+    if (raw?.mode === 'off') {
+        settings.enabled = false;
+        settings.mode = DEFAULTS.mode;
+    }
+    return settings;
 }
 
 export function siteKey(hostname: string): string {

@@ -14,10 +14,13 @@ main { padding: 16px; display: grid; gap: 16px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .host { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .row input { flex: none; margin: 0; }
-#status { color: var(--quiet); margin-top: 4px; text-wrap: pretty; }
+#all-status, #status { color: var(--quiet); margin-top: 4px; text-wrap: pretty; }
+.site, .modes { border-top: 1px solid var(--line); padding-top: 16px; }
+#tones { margin-top: 12px; }
 fieldset { border: 0; padding: 0; min-width: 0; }
-legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
-.segments { display: grid; grid-template-columns: 1.35fr 1fr 1fr; background: var(--track); border-radius: 8px; padding: 2px; }
+legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-weight: 500; }
+legend + * { clear: both; }
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--track); border-radius: 8px; padding: 2px; }
 .segments label { position: relative; }
 .segments input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; }
 .segments span { display: block; text-align: center; padding: 5px 4px; border-radius: 6px; transition: background-color 150ms ease-out; }

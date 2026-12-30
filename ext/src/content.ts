@@ -5,11 +5,11 @@ import {learnPolicy} from '../../engine/inject/dynamic-theme/csp';
 import {isURLInList} from '../../engine/utils/url';
 import {startGuard, stopGuard} from './guard';
 import {invert, stopInverting} from './invert';
-import {asJudged, looksTheSame, pageIsDark, rememberLook} from './native';
+import {asJudged, groundFor, looksTheSame, pageIsDark, rememberLook} from './native';
 import {api, bucketsFor, siteKey, withDefaults} from './shared';
 import type {Settings} from './shared';
 
-type State = 'waiting' | 'darkened' | 'native' | 'off';
+type State = 'waiting' | 'darkened' | 'lightened' | 'native' | 'off';
 
 const root = document.documentElement;
 const isFrame = window !== window.top;
@@ -25,6 +25,8 @@ let hint: DetectorHint | null = null;
 let listedDark = false;
 /** Set on a page that is darkened by inverting it, and in every frame of one. */
 let inversion: InversionFix[] | null = null;
+/** Dark Reader's list of what to turn back on any inverted page. */
+let pictures: InversionFix[] = [];
 /** In a frame of such a page: whether the page was in fact inverted. If not, pictures stay as they are. Null until known. */
 let topInverted: boolean | null = null;
 let state: State = 'waiting';
@@ -55,6 +57,11 @@ async function load() {
     hint = entries.flatMap((e: any) => e.hints ?? []).find((h: DetectorHint) => isURLInList(location.href, h.url as string[])) ?? null;
     listedDark = entries.some((e: any) => e.dark && isURLInList(location.href, e.dark));
     const inverts: Array<{site: string; fixes: InversionFix[]}> = entries.flatMap((e: any) => e.inverts ?? []);
+    pictures = inverts[0]?.fixes.filter((f) => f.url[0] === '*') ?? [];
+    if (isFrame && turnedLight()) {
+        const top = await api.runtime.sendMessage({t: 'inverted', light: true}).catch(() => null);
+        topInverted ??= Boolean(top?.inverted);
+    }
     let site: string | undefined = isFrame ? undefined : inverts.find((i) => isURLInList(location.href, [i.site]))?.site;
     if (isFrame && inverts.some((i) => isURLInList(topAddress(), [i.site.split('/')[0]]))) {
         // Only frames of a host with inverted pages ask, and only the background knows which page they sit in.
@@ -66,12 +73,19 @@ async function load() {
     inversion = inverts.find((i) => i.site === site)?.fixes.filter((f) => f.url[0] === '*' || isURLInList(location.href, f.url)) ?? null;
 }
 
+/** Whether the person asked for this site's dark pages to be light. */
+function turnedLight(): boolean {
+    return Boolean(settings.light[topHost()]);
+}
+
+/** A site turned light is so whatever the Mac's appearance is. */
 function wanted(): boolean {
-    return settings.sites[topHost()] !== 'off' && (settings.mode === 'on' || (settings.mode === 'auto' && systemDark.matches));
+    return settings.enabled && settings.sites[topHost()] !== 'off' && (turnedLight() || settings.mode === 'on' || systemDark.matches);
 }
 
 function set(next: State) {
-    if (inversion && !isFrame && next !== state) {
+    // Frames of an inverted page are told, as they must not be inverted again.
+    if (!isFrame && next !== state && (inversion || next === 'lightened' || state === 'lightened')) {
         api.runtime.sendMessage({t: 'turned', state: next}).catch(() => {});
     }
     state = next;
@@ -196,9 +210,10 @@ async function darken() {
     inversion || startGuard();
 }
 
-function lighten(next: State) {
+/** Takes off whatever we put on the page. */
+function clear(next: State) {
     decision++;
-    if (state === 'darkened' && inversion) {
+    if (state === 'lightened' || (state === 'darkened' && inversion)) {
         stopInverting();
     } else if (state === 'darkened') {
         stopGuard();
@@ -207,13 +222,29 @@ function lighten(next: State) {
     set(next);
 }
 
+/**
+ * Turns a dark page light, and leaves a light one alone. A frame of an inverted page is already inverted with it,
+ * so it only turns its own pictures back.
+ */
+function turnLight() {
+    if (isFrame ? topInverted : pageIsDark(root)) {
+        decision++;
+        invert(themeNow(), pictures, !isFrame, isFrame ? '' : groundFor(root));
+        set('lightened');
+    } else {
+        clear('native');
+    }
+}
+
 /** `sure` measures the page again even when it looks the same as when it was judged light. */
 function decide(themeOnly = false, sure = true) {
     const isDarkened = state === 'darkened';
     if (!wanted()) {
-        lighten('off');
+        clear('off');
+    } else if (turnedLight()) {
+        turnLight();
     } else if (hasNativeDark(themeOnly && isDarkened, isDarkened && !sure)) {
-        lighten('native');
+        clear('native');
     } else if (isDarkened) {
         inversion && paint();
         rememberLook();
@@ -321,7 +352,7 @@ function whenVisibleSize(): Promise<void> {
 
 async function run() {
     if (!wanted()) {
-        lighten('off');
+        clear('off');
         return;
     }
     await whenVisibleSize();
@@ -369,7 +400,10 @@ async function main() {
             return;
         }
         settings = latest;
-        if (state === 'darkened' && wanted()) {
+        // Dark swapped for Light or back: what is on the page comes off before it is judged again.
+        if (state === (turnedLight() ? 'darkened' : 'lightened')) {
+            clear('waiting');
+        } else if (state === 'darkened' && wanted()) {
             paint();
         }
         run();

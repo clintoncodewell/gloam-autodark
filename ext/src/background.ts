@@ -29,13 +29,16 @@ function patternsFor(host: string): string[] {
 }
 
 function wantedScripts(s: Settings) {
-    if (s.mode === 'off') {
+    if (!s.enabled) {
         return [];
     }
-    const excludeMatches = Object.keys(s.sites).filter((h) => s.sites[h] === 'off').flatMap(patternsFor);
-    const base = {matches: ['*://*/*'], runAt: 'document_start', persistAcrossSessions: true, ...(excludeMatches.length ? {excludeMatches} : {})};
+    const off = Object.keys(s.sites).filter((h) => s.sites[h] === 'off');
+    const without = (hosts: string[]) => (hosts.length ? {excludeMatches: hosts.flatMap(patternsFor)} : {});
+    const every = {matches: ['*://*/*'], runAt: 'document_start', persistAcrossSessions: true};
+    const base = {...every, ...without(off)};
     return [
-        {...base, id: 'cover', css: [s.mode === 'on' ? 'cover-always.css' : 'cover.css'], allFrames: false},
+        // A site that is turned light must not be held dark first.
+        {...every, ...without([...new Set([...off, ...Object.keys(s.light)])]), id: 'cover', css: [s.mode === 'on' ? 'cover-always.css' : 'cover.css'], allFrames: false},
         {...base, id: 'proxy', js: ['proxy.js'], world: 'MAIN', allFrames: true},
         {...base, id: 'engine', js: ['content.js'], allFrames: true},
     ];
@@ -66,7 +69,7 @@ function syncScripts() {
 /** Tabs opened while a site was off have no script in them yet. */
 async function reachOpenTabs() {
     const settings = await getSettings();
-    if (settings.mode === 'off') {
+    if (!settings.enabled) {
         return;
     }
     for (const tab of await api.tabs.query({})) {
@@ -130,17 +133,18 @@ api.runtime.onMessage.addListener((m: any, sender: any, reply: (r: any) => void)
     if (m?.t === 'inverted') {
         // A frame knows only the origin of the page it sits in. It is told which listed pattern that page matches, never its address.
         const site = INVERTED.find((p) => isURLInList(sender.tab?.url ?? '', [p])) ?? null;
-        if (!site) {
+        // A frame of a site the person turns light asks too, whatever the page's address.
+        if (!site && !m.light) {
             reply({site});
             return false;
         }
         // And whether that page was in fact inverted, or left alone. It answers once it knows.
         api.tabs.sendMessage(sender.tab.id, {t: 'verdict'}, {frameId: 0})
-            .then((top: any) => reply({site, inverted: top?.state === 'darkened'}), () => reply({site, inverted: false}));
+            .then((top: any) => reply({site, inverted: top?.state === (m.light ? 'lightened' : 'darkened')}), () => reply({site, inverted: false}));
         return true;
     }
     if (m?.t === 'turned' && sender.tab && sender.frameId === 0) {
-        api.tabs.sendMessage(sender.tab.id, {t: 'top', inverted: m.state === 'darkened'}).catch(() => {});
+        api.tabs.sendMessage(sender.tab.id, {t: 'top', inverted: m.state === 'darkened' || m.state === 'lightened'}).catch(() => {});
         return false;
     }
     if (m?.t !== 'fetch' || !sender.tab) {
@@ -165,7 +169,7 @@ api.commands?.onCommand.addListener(async (command: string) => {
         return;
     }
     const settings = await getSettings();
-    if (settings.mode === 'off') {
+    if (!settings.enabled) {
         return;
     }
     const key = siteKey(new URL(tab.url).hostname);
