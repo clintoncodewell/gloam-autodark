@@ -16,7 +16,7 @@ Made by [@clintoncodewell](https://github.com/clintoncodewell). MIT licence. For
 - **Fewer white pages.** It darkens sites that block Dark Reader's styles, such as GOV.UK, and drawing areas such as Excalidraw's.
 - **Readable text.** It checks contrast on the page and repairs text that would be hard to read.
 - **Private.** Gloam has no server and collects nothing: no page content, no history. [One limit](#is-gloam-private) is explained below.
-- **Yours to adjust.** Set brightness, contrast and warmth, and switch any site on or off.
+- **Yours to adjust.** One switch for all of Safari, one for each site. Set brightness, contrast and warmth, or turn a dark site light.
 
 ## How does Gloam compare with Dark Reader?
 
@@ -64,9 +64,19 @@ The script runs the tests, builds, signs, and replaces `/Applications/Gloam.app`
 
 ## How do I use it?
 
-- **Gloam button:** the switch for this site, With my Mac / Always / Never, brightness, contrast and warmth.
-- **Option-Shift-D:** switches the current site.
-- **Always** is the default: pages go dark whatever the Mac is set to. **With my Mac** follows the Mac's light or dark setting.
+Click the Gloam button in Safari's toolbar:
+
+- **All of Safari:** turns Gloam on or off everywhere.
+- **This site:** turns it on or off for the site you are on. While it is on, pick **Dark** or **Light** for that site.
+- **With my Mac / Always**, brightness, contrast and warmth.
+
+From the keyboard, **Option-Shift-D** switches the current site.
+
+**Always** is the default: pages go dark whatever the Mac is set to. **With my Mac** follows the Mac's light or dark setting.
+
+## Can Gloam make a dark website light?
+
+Yes, one site at a time. Click the Gloam button and choose **Light**. Gloam remembers it for that site, whatever your Mac is set to. It works by inverting the page and turning pictures back, so strong colours can look softer, and a light bar on a dark page turns dark. Sites that are already light are left alone.
 
 ## Is Gloam private?
 
