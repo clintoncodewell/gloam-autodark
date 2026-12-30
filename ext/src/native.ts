@@ -89,9 +89,12 @@ export function groundFor(root: HTMLElement): string {
     });
 }
 
-/** With `themeOnly`, a dark area is not enough: the page's own base or text colour must have changed too. */
-export function pageIsDark(root: HTMLElement, themeOnly = false): boolean {
-    return document.body ? asAuthored(root, () => measure(root, themeOnly)) : false;
+/**
+ * With `themeOnly`, a dark area is not enough: the page's own base or text colour must have changed too.
+ * With `baseCounts`, neither is a light area on a page that is dark underneath, such as a dialog.
+ */
+export function pageIsDark(root: HTMLElement, themeOnly = false, baseCounts = false): boolean {
+    return document.body ? asAuthored(root, () => measure(root, themeOnly, baseCounts)) : false;
 }
 
 /**
@@ -241,7 +244,7 @@ function vote(cells: Array<string | null>, base: number): boolean {
     return dark + light === 0 ? base < 0.4 : dark > light * 2;
 }
 
-function measure(root: HTMLElement, themeOnly: boolean): boolean {
+function measure(root: HTMLElement, themeOnly: boolean, baseCounts: boolean): boolean {
     measured = null;
     const rootStyle = getComputedStyle(root);
     if (rootStyle.filter.includes('invert(1)')) {
@@ -259,7 +262,7 @@ function measure(root: HTMLElement, themeOnly: boolean): boolean {
         base = layers.reduce((under, c) => under * (1 - c.a) + c.l * c.a, 1);
     }
     const plain = base >= 0.4 && lightness(bodyStyle.color).l <= 0.5;
-    const dark = !(themeOnly && plain) && vote(grid(root), base);
+    const dark = (baseCounts && base < 0.4) || (!(themeOnly && plain) && vote(grid(root), base));
     if (!dark) {
         measured = {look: look(root, false), base, plain};
     }

@@ -76,7 +76,7 @@ From the keyboard, **Option-Shift-D** switches the current site.
 
 ## Can Gloam make a dark website light?
 
-Yes, one site at a time. Click the Gloam button and choose **Light**. Gloam remembers it for that site, whatever your Mac is set to. It works by inverting the page and turning pictures back, so strong colours can look softer, and a light bar on a dark page turns dark. Sites that are already light are left alone.
+Yes, one site at a time. Click the Gloam button and choose **Light**. Gloam remembers it for that site, whatever your Mac is set to. It works by inverting the page and turning pictures back, so strong colours can look softer, and a light bar on a dark page turns dark. A site that is already light is normally left alone.
 
 ## Is Gloam private?
 

@@ -61,3 +61,16 @@ export function bucketsFor(hostname: string): string[] {
     }
     return [...out];
 }
+
+let saving: Promise<unknown> = Promise.resolve();
+
+/** Changes the settings as they are stored now, one change after another, so the popup and the shortcut keep each other's. */
+export function editSettings(edit: (s: Settings) => void): Promise<void> {
+    const mine = saving.then(async () => {
+        const settings = withDefaults((await api.storage.local.get('settings')).settings);
+        edit(settings);
+        await api.storage.local.set({settings});
+    });
+    saving = mine.catch(() => {});
+    return mine;
+}

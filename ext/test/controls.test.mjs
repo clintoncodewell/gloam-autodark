@@ -167,8 +167,40 @@ test('the popup is drawn and takes clicks while the page never answers', async (
     radios.tone[1].fire('change');
     await tick();
     assert.deepEqual(api.settings().light, {'example.com': true});
-    await tick(800);
-    assert.equal($('status').textContent, 'Reload the page to lighten it.');
+    await tick(1050);
+    assert.equal($('status').textContent, 'The page is busy. Reload it if nothing changes.');
+});
+
+test('a shortcut pressed while the popup is open is shown, and kept by the next choice', async () => {
+    const {api, $, radios} = await openPopup(undefined, {answer: async () => ({state: 'darkened'})});
+    await api.storage.local.set({settings: {sites: {'example.com': 'off'}, enabled: true}});
+    assert.equal($('site-on').checked, false);
+    radios.mode[0].fire('change');
+    await tick();
+    assert.deepEqual([api.settings().sites, api.settings().mode], [{'example.com': 'off'}, 'auto']);
+});
+
+test('two changes at once are both kept', async () => {
+    const {api, $, radios} = await openPopup(undefined, {answer: async () => ({state: 'darkened'})});
+    $('all-on').checked = false;
+    $('all-on').fire('change');
+    radios.mode[0].fire('change');
+    await tick();
+    assert.deepEqual([api.settings().enabled, api.settings().mode], [false, 'auto']);
+});
+
+test('an answer from before a change is dropped, and a late one still counts', async () => {
+    const replies = [];
+    const {$, radios} = await openPopup(undefined, {answer: () => new Promise((resolve) => replies.push(resolve))});
+    radios.tone[1].checked = true;
+    radios.tone[1].fire('change');
+    replies[0]({state: 'darkened'});
+    await tick();
+    assert.equal($('status').textContent, 'Checking this page.');
+    await tick(2000);
+    replies.at(-1)({state: 'lightened'});
+    await tick();
+    assert.equal($('status').textContent, 'Turned light by Gloam.');
 });
 
 test('the master switch in the popup keeps the earlier choice and explains the dimmed site switch', async () => {
@@ -193,7 +225,7 @@ test('a page Safari protects says so', async () => {
 const content = await bundle('../src/content.ts', {
     '/defaults': 'export const DEFAULT_THEME = {};',
     '/dynamic-theme': 'export const createOrUpdateDynamicTheme = () => page.log.push("darken"); export const removeDynamicTheme = () => page.log.push("undarken");',
-    '/dynamic-theme/csp': 'export const learnPolicy = async () => {};',
+    '/dynamic-theme/csp': 'export const learnPolicy = () => page.policy;',
     '/utils/url': 'export const isURLInList = () => false;',
     './guard': 'export const startGuard = () => {}; export const stopGuard = () => {};',
     './invert': 'export const invert = (theme, fixes, isTop, ground) => page.log.push(`invert ${isTop ? "page" : "frame"} [${ground ?? ""}]`); export const stopInverting = () => page.log.push("uninvert");',
@@ -201,13 +233,13 @@ const content = await bundle('../src/content.ts', {
 });
 
 /** Runs the content script on a stand-in page. `dark` is whether the page as its author painted it is dark. */
-async function openPage(settings, {dark = true, systemDark = false, frame = false, topInverted = false} = {}) {
+async function openPage(settings, {dark = true, systemDark = false, frame = false, topInverted = false, policy = Promise.resolve()} = {}) {
     const api = fakeApi({settings}, {answer: async (m) => (m.t === 'inverted' ? {inverted: topInverted} : null)});
     class HTMLElement {}
     const root = Object.assign(new HTMLElement(), {dataset: {}, offsetHeight: 1});
     const window = {setTimeout: () => 0};
     window.top = frame ? {} : window;
-    const page = {log: [], dark};
+    const page = {log: [], dark, policy};
     const env = {
         browser: api, globalThis: {browser: api}, window, page, HTMLElement,
         document: {documentElement: root, body: {}, head: {querySelectorAll: () => []}, readyState: 'loading', addEventListener() {}},
@@ -259,6 +291,19 @@ test('Dark, Light and off are swapped without a reload, each taking the last one
     assert.deepEqual(await choose({}), ['native', 'uninvert']);
     assert.deepEqual(await choose(light), ['lightened', 'invert page [ground]']);
     assert.deepEqual(await choose({...light, enabled: false}), ['off', 'uninvert']);
+});
+
+test('Light chosen while darkening is still under way does not get both', async () => {
+    let learned;
+    const got = await openPage(undefined, {dark: false, policy: new Promise((resolve) => (learned = resolve))});
+    got.page.dark = true;
+    // Same turn, so the answer arrives before the page is judged again.
+    const saved = got.api.storage.local.set({settings: light});
+    learned();
+    await saved;
+    await tick();
+    assert.equal(got.state(), 'lightened');
+    assert.deepEqual(got.page.log, ['invert page [ground]']);
 });
 
 test('the version is the same everywhere', () => {

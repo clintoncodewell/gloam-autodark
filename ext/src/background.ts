@@ -1,6 +1,6 @@
 import {loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../engine/utils/network';
 import {isURLInList} from '../../engine/utils/url';
-import {api, INVERTED, siteKey, withDefaults} from './shared';
+import {api, editSettings, INVERTED, siteKey, withDefaults} from './shared';
 import type {Settings} from './shared';
 
 declare const __DATA_VERSION__: string;
@@ -168,17 +168,17 @@ api.commands?.onCommand.addListener(async (command: string) => {
     if (!/^https?:/.test(tab?.url ?? '')) {
         return;
     }
-    const settings = await getSettings();
-    if (!settings.enabled) {
+    if (!(await getSettings()).enabled) {
         return;
     }
     const key = siteKey(new URL(tab.url).hostname);
-    if (settings.sites[key] === 'off') {
-        delete settings.sites[key];
-    } else {
-        settings.sites[key] = 'off';
-    }
-    await api.storage.local.set({settings});
+    await editSettings((s) => {
+        if (s.sites[key] === 'off') {
+            delete s.sites[key];
+        } else {
+            s.sites[key] = 'off';
+        }
+    });
 });
 
 const start = () => Promise.all([seedSiteData(), syncScripts()]);

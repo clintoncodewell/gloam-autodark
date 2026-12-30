@@ -224,10 +224,10 @@ function clear(next: State) {
 
 /**
  * Turns a dark page light, and leaves a light one alone. A frame of an inverted page is already inverted with it,
- * so it only turns its own pictures back.
+ * so it only turns its own pictures back. With `themeOnly`, a dialog or a video over the page does not change the verdict.
  */
-function turnLight() {
-    if (isFrame ? topInverted : pageIsDark(root)) {
+function turnLight(themeOnly: boolean) {
+    if (isFrame ? topInverted : pageIsDark(root, themeOnly && state === 'native', themeOnly && state === 'lightened')) {
         decision++;
         invert(themeNow(), pictures, !isFrame, isFrame ? '' : groundFor(root));
         set('lightened');
@@ -242,7 +242,7 @@ function decide(themeOnly = false, sure = true) {
     if (!wanted()) {
         clear('off');
     } else if (turnedLight()) {
-        turnLight();
+        turnLight(themeOnly);
     } else if (hasNativeDark(themeOnly && isDarkened, isDarkened && !sure)) {
         clear('native');
     } else if (isDarkened) {
@@ -400,6 +400,8 @@ async function main() {
             return;
         }
         settings = latest;
+        // A darkening still under way was decided by the old settings.
+        decision++;
         // Dark swapped for Light or back: what is on the page comes off before it is judged again.
         if (state === (turnedLight() ? 'darkened' : 'lightened')) {
             clear('waiting');
