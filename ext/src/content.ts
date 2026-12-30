@@ -224,9 +224,12 @@ function clear(next: State) {
 
 /**
  * Turns a dark page light, and leaves a light one alone. A frame of an inverted page is already inverted with it,
- * so it only turns its own pictures back. With `themeOnly`, a dialog or a video over the page does not change the verdict.
+ * so it only turns its own pictures back. With `themeOnly`, a dialog or a video over the page does not change the verdict,
+ * unless the change was named like a theme: many apps paint their theme on a container and leave the body as it was.
  */
 function turnLight(themeOnly: boolean) {
+    themeOnly &&= !themeNamed;
+    themeNamed = false;
     if (isFrame ? topInverted : pageIsDark(root, themeOnly && state === 'native', themeOnly && state === 'lightened')) {
         decision++;
         invert(themeNow(), pictures, !isFrame, isFrame ? '' : groundFor(root));
@@ -258,6 +261,8 @@ let quietTimer = 0;
 let lastQuiet = -Infinity;
 let lastChange = 0;
 let mustMeasure = false;
+/** Whether a change since the last look at a site turned light was named like a theme. */
+let themeNamed = false;
 let wholePage = false;
 function recheckSoon(delay: number, themeOnly: boolean, sure: boolean) {
     // A check that must measure is not lost when a lighter one takes its place in the queue.
@@ -314,7 +319,9 @@ function watch() {
     watching = true;
     const observer = new MutationObserver((records) => {
         // Just after a click or key press it may be the site's own theme button, whatever its class is called.
-        if (navigator.userActivation?.isActive || soundsLikeTheme(records)) {
+        const named = soundsLikeTheme(records);
+        themeNamed ||= named;
+        if (named || navigator.userActivation?.isActive) {
             recheckSoon(200, true, true);
         } else {
             recheckQuietly();

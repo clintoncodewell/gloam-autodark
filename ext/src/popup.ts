@@ -159,6 +159,7 @@ async function main() {
         const next = area === 'local' && changes.settings && withDefaults(changes.settings.newValue);
         if (next && JSON.stringify(next) !== JSON.stringify(settings)) {
             settings = next;
+            asked++;
             pageState = undefined;
             render();
             setTimeout(readPage, 250);

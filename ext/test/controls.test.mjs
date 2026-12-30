@@ -229,7 +229,7 @@ const content = await bundle('../src/content.ts', {
     '/utils/url': 'export const isURLInList = () => false;',
     './guard': 'export const startGuard = () => {}; export const stopGuard = () => {};',
     './invert': 'export const invert = (theme, fixes, isTop, ground) => page.log.push(`invert ${isTop ? "page" : "frame"} [${ground ?? ""}]`); export const stopInverting = () => page.log.push("uninvert");',
-    './native': 'export const pageIsDark = () => page.dark; export const groundFor = () => "ground"; export const asJudged = () => false; export const looksTheSame = () => false; export const rememberLook = () => {};',
+    './native': 'export const pageIsDark = (root, themeOnly, baseCounts) => { page.asked = [themeOnly, baseCounts]; return page.dark; }; export const groundFor = () => "ground"; export const asJudged = () => false; export const looksTheSame = () => false; export const rememberLook = () => {};',
 });
 
 /** Runs the content script on a stand-in page. `dark` is whether the page as its author painted it is dark. */
@@ -237,7 +237,7 @@ async function openPage(settings, {dark = true, systemDark = false, frame = fals
     const api = fakeApi({settings}, {answer: async (m) => (m.t === 'inverted' ? {inverted: topInverted} : null)});
     class HTMLElement {}
     const root = Object.assign(new HTMLElement(), {dataset: {}, offsetHeight: 1});
-    const window = {setTimeout: () => 0};
+    const window = {setTimeout: (f) => (page.timer = f, 1)};
     window.top = frame ? {} : window;
     const page = {log: [], dark, policy};
     const env = {
@@ -246,7 +246,8 @@ async function openPage(settings, {dark = true, systemDark = false, frame = fals
         location: {hostname: 'example.com', href: 'https://example.com/', ancestorOrigins: frame ? ['https://example.com'] : []},
         matchMedia: () => ({matches: systemDark, addEventListener() {}}),
         innerWidth: 800, innerHeight: 600, addEventListener() {}, clearTimeout() {},
-        MutationObserver: class { observe() {} disconnect() {} },
+        navigator: {userActivation: {isActive: true}},
+        MutationObserver: class { constructor(f) { page.changed = f; } observe() {} disconnect() {} },
     };
     new Function(...Object.keys(env), content)(...Object.values(env));
     await tick();
@@ -304,6 +305,23 @@ test('Light chosen while darkening is still under way does not get both', async 
     await tick();
     assert.equal(got.state(), 'lightened');
     assert.deepEqual(got.page.log, ['invert page [ground]']);
+});
+
+test('a dialog does not turn a site turned light, its own theme button does', async () => {
+    const got = await openPage(light, {dark: false});
+    const change = (oldValue, now) => {
+        got.page.changed([{attributeName: 'class', oldValue, target: {classList: now}}]);
+        got.page.timer();
+        return got.page.asked;
+    };
+    assert.deepEqual(change('', ['modal-open']), [true, false]);
+    assert.deepEqual(change('modal-open', ['theme-dark']), [false, false]);
+    assert.deepEqual(change('theme-dark', ['theme-dark', 'modal-open']), [true, false]);
+    got.page.dark = true;
+    change('theme-light', ['theme-dark']);
+    assert.equal(got.state(), 'lightened');
+    assert.deepEqual(change('', ['modal-open']), [false, true]);
+    assert.deepEqual(change('theme-dark', ['theme-light']), [false, false]);
 });
 
 test('the version is the same everywhere', () => {
