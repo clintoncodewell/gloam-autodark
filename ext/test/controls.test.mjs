@@ -318,6 +318,7 @@ test('a dialog does not turn a site turned light, its own theme button does', as
     assert.deepEqual(change('modal-open', ['lightbox-open']), [true, false]);
     assert.deepEqual(change('', ['theatre-mode']), [true, false]);
     assert.deepEqual(change('modal-open', ['theme-dark']), [false, false]);
+    assert.deepEqual(change('theme-dark', ['theme-dark', 'high-contrast']), [false, false]);
     assert.deepEqual(change('theme-dark', ['theme-dark', 'modal-open']), [true, false]);
     got.page.dark = true;
     change('theme-light', ['theme-dark']);

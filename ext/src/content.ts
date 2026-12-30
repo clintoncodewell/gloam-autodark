@@ -17,7 +17,7 @@ const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const THEME_ATTRIBUTES = ['class', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'];
 const THEME_WORD = /dark|light|night|day|theme|mode|scheme|skin|colou?r|black|white|contrast/i;
 /** Stricter: a lightbox or a theatre mode is a dark area over the page, not a theme. */
-const SURE_THEME_WORD = /dark|light(?!box)|night|theme|scheme|skin/i;
+const SURE_THEME_WORD = /dark|light(?!box)|night|theme|scheme|skin|contrast/i;
 const STYLE_WAIT_MS = 1500;
 const QUIET_GAP_MS = 10000;
 
