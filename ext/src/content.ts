@@ -16,6 +16,8 @@ const isFrame = window !== window.top;
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const THEME_ATTRIBUTES = ['class', 'theme', 'data-theme', 'data-mode', 'data-color-mode', 'data-bs-theme', 'data-color-scheme'];
 const THEME_WORD = /dark|light|night|day|theme|mode|scheme|skin|colou?r|black|white|contrast/i;
+/** Stricter: a lightbox or a theatre mode is a dark area over the page, not a theme. */
+const SURE_THEME_WORD = /dark|light(?!box)|night|theme|scheme|skin/i;
 const STYLE_WAIT_MS = 1500;
 const QUIET_GAP_MS = 10000;
 
@@ -279,14 +281,14 @@ function recheckSoon(delay: number, themeOnly: boolean, sure: boolean) {
 }
 
 /** Measuring restyles the whole page twice, so a class that does not sound like a theme waits its turn. */
-function soundsLikeTheme(records: MutationRecord[]): boolean {
+function soundsLikeTheme(records: MutationRecord[], word = THEME_WORD): boolean {
     return records.some((m) => {
         if (m.attributeName !== 'class') {
             return true;
         }
         const before = new Set((m.oldValue ?? '').split(/\s+/));
         const now = new Set((m.target as Element).classList);
-        return [...before].some((c) => !now.has(c) && THEME_WORD.test(c)) || [...now].some((c) => !before.has(c) && THEME_WORD.test(c));
+        return [...before].some((c) => !now.has(c) && word.test(c)) || [...now].some((c) => !before.has(c) && word.test(c));
     });
 }
 
@@ -319,9 +321,8 @@ function watch() {
     watching = true;
     const observer = new MutationObserver((records) => {
         // Just after a click or key press it may be the site's own theme button, whatever its class is called.
-        const named = soundsLikeTheme(records);
-        themeNamed ||= named;
-        if (named || navigator.userActivation?.isActive) {
+        themeNamed ||= soundsLikeTheme(records, SURE_THEME_WORD);
+        if (navigator.userActivation?.isActive || soundsLikeTheme(records)) {
             recheckSoon(200, true, true);
         } else {
             recheckQuietly();
